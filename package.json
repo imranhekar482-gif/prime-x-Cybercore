@@ -1,0 +1,92 @@
+{
+  "name": "prime-x-cybercore",
+  "productName": "PRIME X CYBERCORE",
+  "version": "1.0.2",
+  "description": "PRIME X CYBERCORE™ — Chrome-Style Multi-Tab Browser with Full MV3 Extension Support (Max 15 Tabs)",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build:main": "tsc -p tsconfig.json && esbuild src/main/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/main/preload.js --sourcemap",
+    "build:renderer": "esbuild src/renderer/renderer.ts --bundle --platform=browser --target=chrome140 --outfile=dist/renderer/renderer.js --sourcemap",
+    "copy:assets": "node scripts/copy-assets.js",
+    "build": "npm run build:main && npm run build:renderer && npm run copy:assets",
+    "build:prod": "node scripts/build-prod.js",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && electron . --dev",
+    "pack": "npm run build:prod && electron-builder --dir",
+    "prepare:host": "node scripts/prepare-host.js",
+    "dist:win": "npm run build:prod && electron-builder --win && npm run prepare:host"
+  },
+  "keywords": [
+    "electron",
+    "browser",
+    "multi-pane",
+    "isolated-sessions",
+    "WebContentsView"
+  ],
+  "author": "Prime-X-Cybercore™",
+  "license": "MIT",
+  "dependencies": {
+    "electron-chrome-extensions": "^4.10.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^40.10.6",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.2",
+    "javascript-obfuscator": "^5.11.0",
+    "rcedit": "^5.0.2",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "com.primex.cybercore",
+    "productName": "PRIME X CYBERCORE",
+    "copyright": "Copyright © 2026 Prime-X-Cybercore™",
+    "asar": true,
+    "afterPack": "scripts/set-exe-icon.js",
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://imranhekar482-gif.github.io/prime-x-shadow-hub/updates"
+      }
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "scripts/chrome-grid-launcher.ps1",
+        "to": "scripts/chrome-grid-launcher.ps1"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "build/icon.ico"
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "Prime-X-Cybercore-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PRIME X CYBERCORE"
+    }
+  }
+}

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: crx:;"
+  />
+  <title>PRIME X CYBERCORE™</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Top Chrome-Style Titlebar -->
+    <header id="titlebar">
+      <div class="titlebar-left">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="10.8" fill="#0a101f"/>
+              <path d="M12 1.2A10.8 10.8 0 0 1 21.35 6.6H12A5.4 5.4 0 0 0 7.32 9.3L3.46 2.61A10.75 10.75 0 0 1 12 1.2Z" fill="#22d3ee"/>
+              <path d="M21.35 6.6A10.8 10.8 0 0 1 12 22.8L16.68 14.7A5.4 5.4 0 0 0 17.4 12C17.4 10.01 16.33 8.27 14.74 7.34L21.35 6.6Z" fill="#6366f1"/>
+              <path d="M12 22.8A10.8 10.8 0 0 1 3.46 2.61L8.14 10.71A5.4 5.4 0 0 0 12 17.4C13.91 17.4 15.59 16.4 16.54 14.9L12 22.8Z" fill="#10b981"/>
+              <circle cx="12" cy="12" r="5.1" fill="#0a101f"/>
+              <circle cx="12" cy="12" r="4.25" fill="url(#orbGrad)"/>
+              <path d="M9.75 9.6L14.25 14.4" stroke="#7dd3fc" stroke-width="1.65" stroke-linecap="round"/>
+              <path d="M14.25 9.6L9.75 14.4" stroke="#f8fafc" stroke-width="1.65" stroke-linecap="round"/>
+              <defs>
+                <linearGradient id="orbGrad" x1="8" y1="8" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#1d86db"/>
+                  <stop offset="1" stop-color="#0b2a5c"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+          <span class="brand-name">PRIME X CYBERCORE</span>
+          <span class="brand-role-pill">TM</span>
+        </div>
+
+        <div class="tab-count-bar no-drag" title="Choose simultaneous tabs (Max 15)">
+          <span class="tab-bar-label">Tabs:</span>
+          <button class="preset-btn" data-cols="1" data-rows="1">1</button>
+          <button class="preset-btn" data-cols="2" data-rows="1">2</button>
+          <button class="preset-btn" data-cols="2" data-rows="2">4</button>
+          <button class="preset-btn" data-cols="5" data-rows="1">5</button>
+          <button class="preset-btn" data-cols="4" data-rows="2">8</button>
+          <button class="preset-btn" data-cols="5" data-rows="2">10</button>
+          <button class="preset-btn" data-cols="5" data-rows="3">15</button>
+        </div>
+
+        <button id="grid-summary-badge" class="status-badge status-badge-btn no-drag" title="Click to switch between Shared Login Session and Isolated Tabs">4 Tabs • Shared</button>
+      </div>
+
+      <div class="titlebar-right no-drag">
+        <span class="cyber-watermark" title="Prime-X-Cybercore TM">Prime-X-Cybercore TM</span>
+
+        <button id="update-action-btn" class="update-pill-btn" title="Check for Online Updates">
+          <span class="update-dot"></span>
+          <span id="update-btn-label">v1.0.2</span>
+        </button>
+
+        <button id="theme-toggle-btn" class="icon-text-btn" title="Toggle Dark / Light Theme">
+          <span id="theme-icon">☀</span>
+        </button>
+
+        <div class="win-controls">
+          <button id="win-min-btn" class="win-btn" title="Minimize" aria-label="Minimize">&#x2013;</button>
+          <button id="win-max-btn" class="win-btn" title="Maximize / Restore" aria-label="Maximize">&#x25A1;</button>
+          <button id="win-close-btn" class="win-btn win-close" title="Close" aria-label="Close">&#x2715;</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Clean Chrome-Style Omnibox Bar -->
+    <section id="global-toolbar">
+      <div class="omnibox-group">
+        <span id="selected-slot-pill" class="slot-focus-pill" title="Active isolated session">Tab #1</span>
+
+        <form id="global-url-form" class="global-url-form">
+          <span class="google-g-badge" title="Google Search">G</span>
+          <input
+            id="global-url-input"
+            type="text"
+            placeholder="Search Google or type a URL..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="go-pill-btn">Go</button>
+        </form>
+
+        <div class="mode-toggle" role="group" aria-label="Address Target Mode">
+          <button id="mode-selected-btn" class="seg-btn active" data-mode="selected" title="Open in Active Tab">
+            This Tab
+          </button>
+          <button id="mode-all-btn" class="seg-btn" data-mode="all" title="Open across All Open Tabs">
+            All Tabs
+          </button>
+        </div>
+      </div>
+
+      <div class="chrome-actions-group">
+        <browser-action-list id="toolbar-extension-actions" alignment="bottom left"></browser-action-list>
+        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Quick Apps">
+          <span class="google-mini-dot">G</span> Apps ▾
+        </button>
+        <button id="extensions-btn" class="chrome-icon-btn" title="Manage Extensions (chrome://extensions)">
+          🧩 Extensions <span id="ext-count-badge" class="mini-count">0</span>
+        </button>
+        <button id="global-menu-btn" class="chrome-dots-btn" title="Browser Menu (Workspaces, Custom Grid, Power, Chrome Mode)">
+          ⋮
+        </button>
+      </div>
+    </section>
+
+    <!-- Fullscreen / Restore Banner (visible only when a tab is expanded to Fullscreen) -->
+    <div id="zoom-banner" class="zoom-banner hidden">
+      <div class="zoom-banner-info">
+        <span class="zoom-dot"></span>
+        <span id="zoom-banner-text">Fullscreen: Tab #1 (All other tabs continue running)</span>
+      </div>
+      <button id="exit-zoom-btn" class="primary-sm-btn">Restore Grid (Esc)</button>
+    </div>
+
+    <!-- Main Multi-Tab Grid Viewport -->
+    <main id="grid-viewport">
+      <div id="grid-container"></div>
+    </main>
+  </div>
+
+  <!-- Modal / Chrome Menu Backdrop (hides WebContentsViews while open) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-dialog" class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 id="modal-title">Menu</h2>
+        <button id="modal-close-btn" class="win-btn" aria-label="Close">&#x2715;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="./renderer.js"></script>
+</body>
+</html>

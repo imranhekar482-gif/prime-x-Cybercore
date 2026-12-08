@@ -1,0 +1,222 @@
+import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron';
+import * as fs from 'fs';
+import * as path from 'path';
+import { SecurityVaultManager } from './security';
+import { setupAutoUpdater } from './updater';
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'cybercore',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true
+    }
+  },
+  {
+    scheme: 'crx',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      bypassCSP: true
+    }
+  }
+]);
+
+let mainWindow: BrowserWindow | null = null;
+let security: SecurityVaultManager;
+let coreBooted = false;
+
+function resolveAppIcon(): string | undefined {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'build', 'icon.ico'),
+    path.join(process.resourcesPath || '', 'build', 'icon.ico')
+  ];
+  return candidates.find((p) => p && fs.existsSync(p));
+}
+
+function bootCoreEngine(win: BrowserWindow): void {
+  if (coreBooted) {
+    if (security.isVaultPresent()) {
+      void win.loadURL('cybercore://app/index.html');
+    } else {
+      void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+    }
+    return;
+  }
+
+  coreBooted = true;
+  if (security.isVaultPresent()) {
+    const coreCode = security.getAsset('main-core.js');
+    if (!coreCode) {
+      throw new Error('Encrypted core payload missing.');
+    }
+    const mod: {
+      exports: { initCyberApp?: (w: BrowserWindow, vaultMode: boolean) => void };
+    } = { exports: {} };
+    const loaderFn = new Function(
+      'exports',
+      'require',
+      'module',
+      '__filename',
+      '__dirname',
+      coreCode
+    );
+    loaderFn(mod.exports, require, mod, path.join(__dirname, 'mainCore.js'), __dirname);
+    if (typeof mod.exports.initCyberApp !== 'function') {
+      throw new Error('Invalid core entry point.');
+    }
+    mod.exports.initCyberApp(win, true);
+  } else {
+    // Development mode fallback without vault
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const devCore = require('./mainCore') as {
+      initCyberApp: (w: BrowserWindow, vaultMode: boolean) => void;
+    };
+    devCore.initCyberApp(win, false);
+  }
+}
+
+function registerCyberProtocol(): void {
+  protocol.handle('cybercore', (request) => {
+    const urlObj = new URL(request.url);
+    const host = urlObj.hostname;
+    const pathname = urlObj.pathname;
+
+    if (host === 'app' && security.isUnlocked()) {
+      if (pathname === '/' || pathname === '/index.html') {
+        const html = security.getAsset('index.html');
+        if (html !== null) {
+          return new Response(html, {
+            headers: { 'content-type': 'text/html; charset=utf-8' }
+          });
+        }
+      } else if (pathname === '/styles.css') {
+        const css = security.getAsset('styles.css');
+        if (css !== null) {
+          return new Response(css, {
+            headers: { 'content-type': 'text/css; charset=utf-8' }
+          });
+        }
+      } else if (pathname === '/renderer.js') {
+        const js = security.getAsset('renderer.js');
+        if (js !== null) {
+          return new Response(js, {
+            headers: { 'content-type': 'application/javascript; charset=utf-8' }
+          });
+        }
+      }
+    }
+
+    return new Response('Forbidden', { status: 403 });
+  });
+}
+
+function registerBootstrapIpc(): void {
+  ipcMain.handle('window:minimize', () => {
+    mainWindow?.minimize();
+  });
+
+  ipcMain.handle('window:toggleMaximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+    return mainWindow.isMaximized();
+  });
+
+  ipcMain.handle('window:close', () => {
+    mainWindow?.close();
+  });
+}
+
+function createMainWindow(): void {
+  const isDev = process.argv.includes('--dev');
+
+  const unlockResult = security.unlockSilent();
+  if (!unlockResult.ok) {
+    dialog.showErrorBox(
+      'PRIME X CYBERCORE™ — Integrity Verification Failed',
+      unlockResult.error || 'Application integrity check failed.'
+    );
+    app.quit();
+    return;
+  }
+
+  const appIcon = resolveAppIcon();
+  mainWindow = new BrowserWindow({
+    width: 1480,
+    height: 920,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'PRIME X CYBERCORE™',
+    frame: false,
+    backgroundColor: '#050811',
+    ...(appIcon ? { icon: appIcon } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: isDev
+    }
+  });
+
+  if (!isDev) {
+    mainWindow.setMenuBarVisibility(false);
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+      const key = input.key.toLowerCase();
+      if (
+        key === 'f12' ||
+        ((input.control || input.meta) && input.shift && (key === 'i' || key === 'j' || key === 'c'))
+      ) {
+        event.preventDefault();
+      }
+    });
+  }
+
+  mainWindow.on('maximize', () => {
+    mainWindow?.webContents.send('window:maximizedChanged', true);
+  });
+
+  mainWindow.on('unmaximize', () => {
+    mainWindow?.webContents.send('window:maximizedChanged', false);
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    coreBooted = false;
+  });
+
+  bootCoreEngine(mainWindow);
+}
+
+// Optimize Chromium renderer flags for 30+ simultaneous panes and zero extension bot timer throttling
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+
+app.whenReady().then(() => {
+  security = new SecurityVaultManager();
+  registerCyberProtocol();
+  registerBootstrapIpc();
+  setupAutoUpdater(() => mainWindow);
+  createMainWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+host-portal/
+*.log
+.DS_Store
+Thumbs.db

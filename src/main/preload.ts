@@ -1,0 +1,174 @@
+import { contextBridge, ipcRenderer } from 'electron';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { injectBrowserAction } = require('electron-chrome-extensions/browser-action') as {
+  injectBrowserAction: () => void;
+};
+import {
+  AddressTargetMode,
+  AppConfigSnapshot,
+  ChromeLauncherOptions,
+  DownloadEntry,
+  ExtensionRecord,
+  HistoryEntry,
+  OperatorProfile,
+  ProxyConfig,
+  SessionMode,
+  SlotBoundsPayload,
+  SlotRuntimeState,
+  ThemeMode,
+  UpdateStatusPayload,
+  WorkspacePreset
+} from '../shared/types';
+
+injectBrowserAction();
+
+export interface GridApi {
+  getSnapshot: () => Promise<AppConfigSnapshot>;
+  minimizeWindow: () => Promise<void>;
+  toggleMaximizeWindow: () => Promise<boolean>;
+  closeWindow: () => Promise<void>;
+  getUpdateStatus: () => Promise<UpdateStatusPayload>;
+  checkForUpdates: () => Promise<UpdateStatusPayload>;
+  quitAndInstallUpdate: () => Promise<void>;
+
+  setTheme: (theme: ThemeMode) => Promise<void>;
+  setAddressMode: (mode: AddressTargetMode) => Promise<void>;
+  setSelectedSlot: (slotId: number) => Promise<void>;
+  setSessionMode: (mode: SessionMode) => Promise<AppConfigSnapshot>;
+  setDeveloperMode: (enabled: boolean) => Promise<void>;
+  setOverlayActive: (active: boolean) => Promise<void>;
+
+  setGridDimensions: (cols: number, rows: number) => Promise<AppConfigSnapshot>;
+  updateSlotBounds: (bounds: SlotBoundsPayload[], minToolbarY: number) => Promise<void>;
+  setZoomSlot: (slotId: number | null) => Promise<void>;
+  sleepNonSelected: (selectedSlotId: number) => Promise<void>;
+  wakeVisible: (visibleSlotIds: number[]) => Promise<void>;
+
+  navigateSlot: (slotId: number, input: string) => Promise<void>;
+  navigateAll: (slotIds: number[], input: string) => Promise<void>;
+  goBack: (slotId: number) => Promise<void>;
+  goForward: (slotId: number) => Promise<void>;
+  reloadSlot: (slotId: number) => Promise<void>;
+  sleepSlot: (slotId: number) => Promise<void>;
+  wakeSlot: (slotId: number) => Promise<void>;
+  clearSlotData: (slotId: number) => Promise<void>;
+  getSlotHistory: (slotId: number) => Promise<HistoryEntry[]>;
+  clearSlotHistory: (slotId: number) => Promise<void>;
+  getSlotDownloads: (slotId: number) => Promise<DownloadEntry[]>;
+  clearSlotDownloads: (slotId: number) => Promise<void>;
+  showDownloadInFolder: (savePath: string) => Promise<void>;
+  setSlotProxy: (slotId: number, proxy: ProxyConfig) => Promise<void>;
+  focusSlotView: (slotId: number) => Promise<void>;
+
+  pickAndAddExtension: (target?: 'all' | number) => Promise<ExtensionRecord | null>;
+  toggleExtensionEnabled: (extPath: string, enabled: boolean) => Promise<ExtensionRecord[]>;
+  reloadExtension: (extPath: string) => Promise<ExtensionRecord[]>;
+  openExtensionPopup: (slotId: number, extPath: string, preferOptions?: boolean) => Promise<{ ok: boolean; message?: string }>;
+  removeExtension: (extPath: string) => Promise<ExtensionRecord[]>;
+  listExtensions: () => Promise<ExtensionRecord[]>;
+
+  switchOperator: (operatorId: string) => Promise<AppConfigSnapshot>;
+  renameOperator: (operatorId: string, name: string) => Promise<OperatorProfile[]>;
+  saveWorkspacePreset: (name: string) => Promise<WorkspacePreset[]>;
+  loadWorkspacePreset: (presetId: string) => Promise<AppConfigSnapshot>;
+  deleteWorkspacePreset: (presetId: string) => Promise<WorkspacePreset[]>;
+
+  launchExternalChromeGrid: (options: ChromeLauncherOptions) => Promise<{ ok: boolean; message: string }>;
+
+  onSlotUpdated: (callback: (state: SlotRuntimeState) => void) => () => void;
+  onSlotSelected: (callback: (slotId: number) => void) => () => void;
+  onDownloadUpdated: (callback: (entry: DownloadEntry) => void) => () => void;
+  onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => () => void;
+  onUpdateStatus: (callback: (status: UpdateStatusPayload) => void) => () => void;
+}
+
+const api: GridApi = {
+  getSnapshot: () => ipcRenderer.invoke('app:getSnapshot'),
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  toggleMaximizeWindow: () => ipcRenderer.invoke('window:toggleMaximize'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
+  getUpdateStatus: () => ipcRenderer.invoke('updater:getStatus'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  quitAndInstallUpdate: () => ipcRenderer.invoke('updater:quitAndInstall'),
+
+  setTheme: (theme) => ipcRenderer.invoke('ui:setTheme', theme),
+  setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
+  setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
+  setSessionMode: (mode) => ipcRenderer.invoke('ui:setSessionMode', mode),
+  setDeveloperMode: (enabled) => ipcRenderer.invoke('ui:setDeveloperMode', enabled),
+  setOverlayActive: (active) => ipcRenderer.invoke('ui:setOverlayActive', active),
+
+  setGridDimensions: (cols, rows) => ipcRenderer.invoke('grid:setDimensions', cols, rows),
+  updateSlotBounds: (bounds, minToolbarY) =>
+    ipcRenderer.invoke('grid:updateBounds', bounds, minToolbarY),
+  setZoomSlot: (slotId) => ipcRenderer.invoke('grid:setZoomSlot', slotId),
+  sleepNonSelected: (selectedSlotId) => ipcRenderer.invoke('grid:sleepNonSelected', selectedSlotId),
+  wakeVisible: (visibleSlotIds) => ipcRenderer.invoke('grid:wakeVisible', visibleSlotIds),
+
+  navigateSlot: (slotId, input) => ipcRenderer.invoke('slot:navigate', slotId, input),
+  navigateAll: (slotIds, input) => ipcRenderer.invoke('slot:navigateAll', slotIds, input),
+  goBack: (slotId) => ipcRenderer.invoke('slot:back', slotId),
+  goForward: (slotId) => ipcRenderer.invoke('slot:forward', slotId),
+  reloadSlot: (slotId) => ipcRenderer.invoke('slot:reload', slotId),
+  sleepSlot: (slotId) => ipcRenderer.invoke('slot:sleep', slotId),
+  wakeSlot: (slotId) => ipcRenderer.invoke('slot:wake', slotId),
+  clearSlotData: (slotId) => ipcRenderer.invoke('slot:clearData', slotId),
+  getSlotHistory: (slotId) => ipcRenderer.invoke('slot:getHistory', slotId),
+  clearSlotHistory: (slotId) => ipcRenderer.invoke('slot:clearHistory', slotId),
+  getSlotDownloads: (slotId) => ipcRenderer.invoke('slot:getDownloads', slotId),
+  clearSlotDownloads: (slotId) => ipcRenderer.invoke('slot:clearDownloads', slotId),
+  showDownloadInFolder: (savePath) => ipcRenderer.invoke('slot:showDownloadInFolder', savePath),
+  setSlotProxy: (slotId, proxy) => ipcRenderer.invoke('slot:setProxy', slotId, proxy),
+  focusSlotView: (slotId) => ipcRenderer.invoke('slot:focusView', slotId),
+
+  pickAndAddExtension: (target = 'all') => ipcRenderer.invoke('ext:pickAndAdd', target),
+  toggleExtensionEnabled: (extPath, enabled) =>
+    ipcRenderer.invoke('ext:toggleEnabled', extPath, enabled),
+  reloadExtension: (extPath) => ipcRenderer.invoke('ext:reload', extPath),
+  openExtensionPopup: (slotId, extPath, preferOptions = false) =>
+    ipcRenderer.invoke('ext:openPopup', slotId, extPath, preferOptions),
+  removeExtension: (extPath) => ipcRenderer.invoke('ext:remove', extPath),
+  listExtensions: () => ipcRenderer.invoke('ext:list'),
+
+  switchOperator: (operatorId) => ipcRenderer.invoke('workspace:switchOperator', operatorId),
+  renameOperator: (operatorId, name) => ipcRenderer.invoke('workspace:renameOperator', operatorId, name),
+  saveWorkspacePreset: (name) => ipcRenderer.invoke('workspace:savePreset', name),
+  loadWorkspacePreset: (presetId) => ipcRenderer.invoke('workspace:loadPreset', presetId),
+  deleteWorkspacePreset: (presetId) => ipcRenderer.invoke('workspace:deletePreset', presetId),
+
+  launchExternalChromeGrid: (options) => ipcRenderer.invoke('chrome:launchExternalGrid', options),
+
+  onSlotUpdated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: SlotRuntimeState) => callback(state);
+    ipcRenderer.on('slot:updated', listener);
+    return () => ipcRenderer.removeListener('slot:updated', listener);
+  },
+
+  onSlotSelected: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, slotId: number) => callback(slotId);
+    ipcRenderer.on('slot:selected', listener);
+    return () => ipcRenderer.removeListener('slot:selected', listener);
+  },
+
+  onDownloadUpdated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, entry: DownloadEntry) => callback(entry);
+    ipcRenderer.on('slot:downloadUpdated', listener);
+    return () => ipcRenderer.removeListener('slot:downloadUpdated', listener);
+  },
+
+  onWindowMaximizedChanged: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, isMaximized: boolean) =>
+      callback(isMaximized);
+    ipcRenderer.on('window:maximizedChanged', listener);
+    return () => ipcRenderer.removeListener('window:maximizedChanged', listener);
+  },
+
+  onUpdateStatus: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatusPayload) =>
+      callback(status);
+    ipcRenderer.on('updater:status', listener);
+    return () => ipcRenderer.removeListener('updater:status', listener);
+  }
+};
+
+contextBridge.exposeInMainWorld('gridApi', api);

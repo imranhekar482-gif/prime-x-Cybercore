@@ -1,0 +1,351 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import {
+  AddressTargetMode,
+  AppConfigSnapshot,
+  ChromeLauncherOptions,
+  ProxyConfig,
+  SessionMode,
+  SlotBoundsPayload,
+  ThemeMode,
+  WorkspacePreset
+} from '../shared/types';
+import { GridManager, MAX_SLOTS } from './gridManager';
+import { AppStore } from './store';
+
+let mainWindow: BrowserWindow | null = null;
+let store: AppStore;
+let gridManager: GridManager;
+let handlersRegistered = false;
+
+function resolveChromeLauncherScript(): string {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'scripts', 'chrome-grid-launcher.ps1'),
+    path.join(__dirname, '..', '..', 'scripts', 'chrome-grid-launcher.ps1')
+  ];
+  const found = candidates.find((p) => p && fs.existsSync(p));
+  if (!found) {
+    throw new Error('chrome-grid-launcher.ps1 script was not found.');
+  }
+  return found;
+}
+
+function buildSnapshot(): AppConfigSnapshot {
+  const data = store.getState();
+  const visibleCount = Math.min(MAX_SLOTS, Math.max(1, data.cols * data.rows));
+  return {
+    theme: data.theme,
+    cols: data.cols,
+    rows: data.rows,
+    selectedSlotId: data.selectedSlotId,
+    zoomedSlotId: gridManager.getZoomedSlotId(),
+    addressMode: data.addressMode,
+    sessionMode: data.sessionMode,
+    developerMode: data.developerMode,
+    activeOperatorId: data.activeOperatorId,
+    operators: data.operators,
+    presets: data.presets,
+    extensions: gridManager.getExtensionStatuses(),
+    quickLinks: data.quickLinks,
+    slots: gridManager.getAllSlotStates(Math.max(visibleCount, MAX_SLOTS)),
+    isMaximized: mainWindow ? mainWindow.isMaximized() : false,
+    maxSlots: MAX_SLOTS
+  };
+}
+
+function registerCoreIpcHandlers(): void {
+  if (handlersRegistered) return;
+  handlersRegistered = true;
+
+  ipcMain.handle('app:getSnapshot', () => buildSnapshot());
+
+  ipcMain.handle('ui:setTheme', (_e, theme: ThemeMode) => {
+    store.setTheme(theme);
+  });
+
+  ipcMain.handle('ui:setAddressMode', (_e, mode: AddressTargetMode) => {
+    store.setAddressMode(mode);
+  });
+
+  ipcMain.handle('ui:setSelectedSlot', (_e, slotId: number) => {
+    store.setSelectedSlotId(slotId);
+    gridManager.notifySlotSelected(slotId);
+  });
+
+  ipcMain.handle('ui:setSessionMode', async (_e, mode: SessionMode) => {
+    await gridManager.setSessionMode(mode);
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('ui:setDeveloperMode', (_e, enabled: boolean) => {
+    store.setDeveloperMode(enabled);
+  });
+
+  ipcMain.handle('ui:setOverlayActive', (_e, active: boolean) => {
+    gridManager.setOverlayActive(active);
+  });
+
+  ipcMain.handle('grid:setDimensions', (_e, cols: number, rows: number) => {
+    const safeCols = Math.max(1, Math.min(15, Math.round(cols)));
+    const safeRows = Math.max(1, Math.min(15, Math.round(rows)));
+    if (safeCols * safeRows > MAX_SLOTS) {
+      throw new Error(`Maximum supported simultaneous tabs is ${MAX_SLOTS}.`);
+    }
+    store.setGridDimensions(safeCols, safeRows);
+    const total = safeCols * safeRows;
+    if (store.getState().selectedSlotId > total) {
+      store.setSelectedSlotId(1);
+    }
+    const zoomed = gridManager.getZoomedSlotId();
+    if (zoomed !== null && zoomed > total) {
+      gridManager.setZoomedSlot(null);
+    }
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('grid:updateBounds', (_e, bounds: SlotBoundsPayload[], minToolbarY: number) => {
+    gridManager.updateBounds(bounds, minToolbarY);
+  });
+
+  ipcMain.handle('grid:setZoomSlot', (_e, slotId: number | null) => {
+    gridManager.setZoomedSlot(slotId);
+  });
+
+  ipcMain.handle('grid:sleepNonSelected', (_e, selectedSlotId: number) => {
+    const data = store.getState();
+    const total = Math.max(data.cols * data.rows, MAX_SLOTS);
+    gridManager.sleepNonSelectedSlots(selectedSlotId, total);
+  });
+
+  ipcMain.handle('grid:wakeVisible', (_e, visibleSlotIds: number[]) => {
+    gridManager.wakeVisibleSlots(visibleSlotIds);
+  });
+
+  ipcMain.handle('slot:navigate', async (_e, slotId: number, input: string) => {
+    await gridManager.navigateSlot(slotId, input);
+  });
+
+  ipcMain.handle('slot:navigateAll', async (_e, slotIds: number[], input: string) => {
+    await gridManager.navigateAllVisible(slotIds, input);
+  });
+
+  ipcMain.handle('slot:back', (_e, slotId: number) => {
+    gridManager.goBack(slotId);
+  });
+
+  ipcMain.handle('slot:forward', (_e, slotId: number) => {
+    gridManager.goForward(slotId);
+  });
+
+  ipcMain.handle('slot:reload', (_e, slotId: number) => {
+    gridManager.reload(slotId);
+  });
+
+  ipcMain.handle('slot:sleep', (_e, slotId: number) => {
+    gridManager.sleepSlot(slotId);
+  });
+
+  ipcMain.handle('slot:wake', (_e, slotId: number) => {
+    gridManager.wakeSlot(slotId);
+  });
+
+  ipcMain.handle('slot:clearData', async (_e, slotId: number) => {
+    await gridManager.clearSlotData(slotId);
+  });
+
+  ipcMain.handle('slot:getHistory', (_e, slotId: number) => {
+    return store.getSlotHistory(slotId);
+  });
+
+  ipcMain.handle('slot:clearHistory', (_e, slotId: number) => {
+    store.clearSlotHistory(slotId);
+    const slot = gridManager.ensureSlotRecord(slotId);
+    slot.state.historyCount = 0;
+    gridManager.emitSlotUpdate(slotId);
+  });
+
+  ipcMain.handle('slot:getDownloads', (_e, slotId: number) => {
+    return store.getSlotDownloads(slotId);
+  });
+
+  ipcMain.handle('slot:clearDownloads', (_e, slotId: number) => {
+    store.clearSlotDownloads(slotId);
+  });
+
+  ipcMain.handle('slot:showDownloadInFolder', (_e, savePath: string) => {
+    if (savePath && fs.existsSync(savePath)) {
+      shell.showItemInFolder(savePath);
+    }
+  });
+
+  ipcMain.handle('slot:setProxy', async (_e, slotId: number, proxy: ProxyConfig) => {
+    await gridManager.setSlotProxy(slotId, proxy);
+  });
+
+  ipcMain.handle('slot:focusView', (_e, slotId: number) => {
+    gridManager.focusSlotWebContents(slotId);
+  });
+
+  ipcMain.handle('ext:pickAndAdd', async (_e, target: 'all' | number = 'all') => {
+    if (!mainWindow) return null;
+    gridManager.setOverlayActive(true);
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Unpacked Chrome Extension Folder (contains manifest.json)',
+      properties: ['openDirectory']
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    return await gridManager.addAndLoadExtension(result.filePaths[0], target);
+  });
+
+  ipcMain.handle('ext:toggleEnabled', async (_e, extPath: string, enabled: boolean) => {
+    return await gridManager.toggleExtensionEnabled(extPath, enabled);
+  });
+
+  ipcMain.handle('ext:openPopup', async (_e, slotId: number, extPath: string, preferOptions = false) => {
+    return await gridManager.openExtensionPopup(slotId, extPath, preferOptions);
+  });
+
+  ipcMain.handle('ext:reload', async (_e, extPath: string) => {
+    return await gridManager.reloadExtension(extPath);
+  });
+
+  ipcMain.handle('ext:remove', (_e, extPath: string) => {
+    return gridManager.removeExtension(extPath);
+  });
+
+  ipcMain.handle('ext:list', () => {
+    return gridManager.getExtensionStatuses();
+  });
+
+  ipcMain.handle('workspace:switchOperator', (_e, operatorId: string) => {
+    store.setActiveOperator(operatorId);
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('workspace:renameOperator', (_e, operatorId: string, name: string) => {
+    return store.renameOperator(operatorId, name);
+  });
+
+  ipcMain.handle('workspace:savePreset', (_e, name: string) => {
+    const data = store.getState();
+    const total = data.cols * data.rows;
+    const slotUrls: Record<number, string> = {};
+    const slotProxies: Record<number, ProxyConfig> = {};
+
+    for (let i = 1; i <= total; i++) {
+      const slotData = store.getSlotData(i);
+      slotUrls[i] = slotData.url;
+      slotProxies[i] = { ...slotData.proxy };
+    }
+
+    const preset: WorkspacePreset = {
+      id: `preset-${Date.now()}`,
+      name: name.trim() || `${data.cols}x${data.rows} Setup`,
+      operatorId: data.activeOperatorId,
+      cols: data.cols,
+      rows: data.rows,
+      slotUrls,
+      slotProxies,
+      updatedAt: Date.now()
+    };
+
+    return store.saveWorkspacePreset(preset);
+  });
+
+  ipcMain.handle('workspace:loadPreset', async (_e, presetId: string) => {
+    const preset = store.getPresets().find((p) => p.id === presetId);
+    if (!preset) {
+      throw new Error('Workspace preset not found.');
+    }
+    await gridManager.applyWorkspacePreset(preset);
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('workspace:deletePreset', (_e, presetId: string) => {
+    return store.deleteWorkspacePreset(presetId);
+  });
+
+  ipcMain.handle('chrome:launchExternalGrid', async (_e, options: ChromeLauncherOptions) => {
+    try {
+      const scriptPath = resolveChromeLauncherScript();
+      const args = [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        scriptPath,
+        '-Cols',
+        String(options.cols),
+        '-Rows',
+        String(options.rows),
+        '-Url',
+        options.baseUrl || 'https://www.google.com'
+      ];
+
+      if (options.slotUrls && Object.keys(options.slotUrls).length > 0) {
+        const tmpJson = path.join(os.tmpdir(), `cybercore-slots-${Date.now()}.json`);
+        fs.writeFileSync(tmpJson, JSON.stringify(options.slotUrls), 'utf-8');
+        args.push('-SlotUrlsJson', tmpJson);
+      }
+
+      if (options.profileRoot && options.profileRoot.trim()) {
+        args.push('-ProfileRoot', options.profileRoot.trim());
+      }
+      if (options.chromePath && options.chromePath.trim()) {
+        args.push('-ChromePath', options.chromePath.trim());
+      }
+
+      const child = spawn('powershell.exe', args, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      });
+      child.unref();
+
+      return {
+        ok: true,
+        message: `Launched external Chrome ${options.cols}x${options.rows} multi-profile grid (${options.cols * options.rows} isolated windows).`
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : String(err)
+      };
+    }
+  });
+}
+
+export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
+  mainWindow = win;
+  store = new AppStore();
+  gridManager = new GridManager(win, store);
+
+  registerCoreIpcHandlers();
+
+  win.on('closed', () => {
+    store.flushSync();
+    gridManager.destroyAll();
+    mainWindow = null;
+  });
+
+  app.on('before-quit', () => {
+    store?.flushSync();
+  });
+
+  if (isVaultMode) {
+    void win.loadURL('cybercore://app/index.html');
+  } else {
+    const indexHtmlPath = path.join(__dirname, '..', 'renderer', 'index.html');
+    void win.loadFile(indexHtmlPath);
+  }
+}
+
+// Explicit CommonJS export for encrypted vault evaluation
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { initCyberApp };
+}

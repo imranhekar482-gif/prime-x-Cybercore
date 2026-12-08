@@ -1,0 +1,164 @@
+export type ThemeMode = 'dark' | 'light';
+
+export type AddressTargetMode = 'selected' | 'all';
+
+export type SessionMode = 'shared' | 'isolated';
+
+export interface GridLayoutConfig {
+  cols: number;
+  rows: number;
+  label: string;
+}
+
+export type ProxyProtocol = 'http' | 'https' | 'socks5';
+
+export interface ProxyConfig {
+  enabled: boolean;
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+  bypassRules?: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  url: string;
+  title: string;
+  timestamp: number;
+}
+
+export interface DownloadEntry {
+  id: string;
+  slotId: number;
+  filename: string;
+  url: string;
+  savePath: string;
+  totalBytes: number;
+  receivedBytes: number;
+  state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
+  timestamp: number;
+}
+
+export interface SlotPersistedData {
+  url: string;
+  proxy: ProxyConfig;
+  history: HistoryEntry[];
+  downloads?: DownloadEntry[];
+}
+
+export interface SlotRuntimeState {
+  slotId: number;
+  url: string;
+  title: string;
+  isLoading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  isSleeping: boolean;
+  isInitialized: boolean;
+  isQueued: boolean;
+  favicon?: string;
+  proxy: ProxyConfig;
+  historyCount: number;
+  webContentsId?: number;
+  lastError?: string;
+}
+
+export interface ExtensionRecord {
+  path: string;
+  id?: string;
+  name: string;
+  version?: string;
+  description?: string;
+  iconDataUrl?: string;
+  permissions?: string[];
+  hostPermissions?: string[];
+  hasServiceWorker?: boolean;
+  enabled: boolean;
+  loadedSlots: number;
+  targetSlots?: 'all' | number[];
+  popupPath?: string;
+  optionsPath?: string;
+  error?: string;
+}
+
+export interface OperatorProfile {
+  id: string;
+  name: string;
+  activePresetId?: string;
+}
+
+export interface WorkspacePreset {
+  id: string;
+  name: string;
+  operatorId: string;
+  cols: number;
+  rows: number;
+  slotUrls: Record<number, string>;
+  slotProxies: Record<number, ProxyConfig>;
+  updatedAt: number;
+}
+
+export interface QuickLink {
+  id: string;
+  label: string;
+  url: string;
+  color: string;
+}
+
+export interface SlotBoundsPayload {
+  slotId: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visible: boolean;
+}
+
+export interface AppConfigSnapshot {
+  theme: ThemeMode;
+  cols: number;
+  rows: number;
+  selectedSlotId: number;
+  zoomedSlotId: number | null;
+  addressMode: AddressTargetMode;
+  sessionMode: SessionMode;
+  developerMode: boolean;
+  activeOperatorId: string;
+  operators: OperatorProfile[];
+  presets: WorkspacePreset[];
+  extensions: ExtensionRecord[];
+  quickLinks: QuickLink[];
+  slots: Record<number, SlotRuntimeState>;
+  isMaximized: boolean;
+  maxSlots: number;
+}
+
+export interface ChromeLauncherOptions {
+  cols: number;
+  rows: number;
+  baseUrl: string;
+  slotUrls?: Record<number, string>;
+  profileRoot?: string;
+  chromePath?: string;
+}
+
+export type UpdateStateKind =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'up-to-date'
+  | 'unconfigured'
+  | 'error';
+
+export interface UpdateStatusPayload {
+  state: UpdateStateKind;
+  currentVersion: string;
+  availableVersion?: string;
+  percent?: number;
+  message?: string;
+}
+

@@ -1,0 +1,1447 @@
+import { app, BrowserWindow, nativeImage, session, WebContentsView } from 'electron';
+import { ElectronChromeExtensions } from 'electron-chrome-extensions';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  DownloadEntry,
+  ExtensionRecord,
+  ProxyConfig,
+  SessionMode,
+  SlotBoundsPayload,
+  SlotRuntimeState,
+  WorkspacePreset
+} from '../shared/types';
+import { AppStore } from './store';
+
+export const MAX_SLOTS = 15;
+export const SHARED_PARTITION = 'persist:cybercore-shared';
+const STAGGER_BATCH_SIZE = 2;
+const STAGGER_DELAY_MS = 350;
+
+interface ManagedSlot {
+  slotId: number;
+  partition: string;
+  view: WebContentsView | null;
+  bounds: SlotBoundsPayload | null;
+  state: SlotRuntimeState;
+  extensionsLoaded: Set<string>;
+}
+
+interface SessionExtensionsShim {
+  extensions?: {
+    loadExtension(extPath: string, options?: { allowFileAccess?: boolean }): Promise<Electron.Extension>;
+    removeExtension(id: string): void;
+    getAllExtensions(): Electron.Extension[];
+  };
+}
+
+export function normalizeUrlInput(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return 'https://www.google.com';
+  }
+  if (/^(https?:\/\/|about:|file:\/\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  const looksLikeDomainOrIp =
+    /^localhost(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(trimmed) ||
+    (!/\s/.test(trimmed) && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(trimmed));
+
+  if (looksLikeDomainOrIp) {
+    return `https://${trimmed}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
+}
+
+export class GridManager {
+  private win: BrowserWindow;
+  private store: AppStore;
+  private slots = new Map<number, ManagedSlot>();
+  private webContentsToSlot = new Map<number, number>();
+  private initQueue: number[] = [];
+  private queueRunning = false;
+  private overlayActive = false;
+  private zoomedSlotId: number | null = null;
+  private minToolbarY = 80;
+  private loginHandlerAttached = false;
+  private downloadAttachedSlots = new Set<number>();
+  private extensionBridges = new Map<Electron.Session, ElectronChromeExtensions>();
+  private sessionExtensionsLoaded = new WeakMap<Electron.Session, Set<string>>();
+  private auxWindows = new Set<BrowserWindow>();
+
+  constructor(win: BrowserWindow, store: AppStore) {
+    this.win = win;
+    this.store = store;
+    ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
+    this.attachProxyLoginHandler();
+    if (this.getSessionMode() === 'shared') {
+      const sharedSes = this.getSharedSession();
+      this.ensureExtensionBridge(sharedSes);
+      void this.loadAllEnabledExtensionsIntoSession(sharedSes);
+    }
+  }
+
+  public getSessionMode(): SessionMode {
+    return this.store.getState().sessionMode || 'shared';
+  }
+
+  public getSharedSession(): Electron.Session {
+    return session.fromPartition(SHARED_PARTITION);
+  }
+
+  public getPartitionName(slotId: number): string {
+    if (this.getSessionMode() === 'shared') {
+      return SHARED_PARTITION;
+    }
+    return `persist:slot-${slotId}`;
+  }
+
+  private getSlotSession(slotId: number): Electron.Session {
+    return session.fromPartition(this.getPartitionName(slotId));
+  }
+
+  public getActiveSessions(): Electron.Session[] {
+    if (this.getSessionMode() === 'shared') {
+      return [this.getSharedSession()];
+    }
+    const seen = new Set<Electron.Session>();
+    for (const slot of this.slots.values()) {
+      if (slot.state.isInitialized) {
+        seen.add(this.getSlotSession(slot.slotId));
+      }
+    }
+    if (seen.size === 0) {
+      seen.add(this.getSlotSession(1));
+    }
+    return Array.from(seen);
+  }
+
+  private getLoadedSetForSession(ses: Electron.Session): Set<string> {
+    let set = this.sessionExtensionsLoaded.get(ses);
+    if (!set) {
+      set = new Set<string>();
+      this.sessionExtensionsLoaded.set(ses, set);
+    }
+    return set;
+  }
+
+  private ensureExtensionBridge(ses: Electron.Session): ElectronChromeExtensions {
+    const existing = this.extensionBridges.get(ses) || ElectronChromeExtensions.fromSession(ses);
+    if (existing) {
+      this.extensionBridges.set(ses, existing);
+      return existing;
+    }
+
+    const bridge = new ElectronChromeExtensions({
+      session: ses,
+      createTab: async (details) => {
+        const requestedUrl = details.url ? details.url : 'https://www.google.com';
+        const wantActive = details.active !== false;
+
+        // Try placing into an idle visible grid slot whose URL is blank or default Google homepage
+        const data = this.store.getState();
+        const visibleTotal = Math.min(MAX_SLOTS, Math.max(1, data.cols * data.rows));
+        for (let id = 1; id <= visibleTotal; id++) {
+          const candidate = this.ensureSlotRecord(id);
+          const currentUrl = (candidate.state.url || '').replace(/\/+$/, '');
+          const isIdleDefault =
+            !candidate.state.isSleeping &&
+            (currentUrl === '' ||
+              currentUrl === 'about:blank' ||
+              currentUrl === 'https://www.google.com' ||
+              currentUrl === 'https://www.google.com/?gws_rd=ssl');
+
+          if (isIdleDefault && (!details.windowId || details.windowId === this.win.id)) {
+            candidate.state.url = requestedUrl;
+            this.store.setSlotUrl(id, requestedUrl);
+            if (!candidate.view) {
+              await this.initializeSlotView(id);
+            } else {
+              await candidate.view.webContents.loadURL(requestedUrl).catch(() => undefined);
+            }
+            if (candidate.view) {
+              if (wantActive) {
+                this.selectSlotFromExtension(id);
+              }
+              return [candidate.view.webContents, this.win];
+            }
+          }
+        }
+
+        // Otherwise open a clean tab BrowserWindow sharing the exact same session
+        const tabWin = new BrowserWindow({
+          width: 1220,
+          height: 820,
+          autoHideMenuBar: true,
+          title: 'PRIME X CYBERCORE™',
+          backgroundColor: '#050811',
+          webPreferences: {
+            session: ses,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        });
+        this.auxWindows.add(tabWin);
+        tabWin.once('closed', () => {
+          this.auxWindows.delete(tabWin);
+        });
+        await tabWin.loadURL(requestedUrl).catch(() => undefined);
+        if (wantActive) {
+          tabWin.focus();
+        }
+        return [tabWin.webContents, tabWin];
+      },
+      selectTab: (tab, win) => {
+        if (win === this.win) {
+          const slotId = this.webContentsToSlot.get(tab.id);
+          if (slotId) {
+            this.selectSlotFromExtension(slotId);
+          }
+          if (!tab.isDestroyed()) {
+            tab.focus();
+          }
+        } else if (win && !win.isDestroyed()) {
+          win.show();
+          win.focus();
+        }
+      },
+      removeTab: (tab, win) => {
+        if (tab.isDestroyed()) return;
+        if (win && win !== this.win && !win.isDestroyed()) {
+          win.close();
+          return;
+        }
+        const slotId = this.webContentsToSlot.get(tab.id);
+        if (slotId) {
+          const slot = this.slots.get(slotId);
+          if (slot?.view && !slot.view.webContents.isDestroyed()) {
+            void slot.view.webContents.loadURL('about:blank').catch(() => undefined);
+          }
+        }
+      },
+      createWindow: async (details) => {
+        const win = new BrowserWindow({
+          width: details.width || 1180,
+          height: details.height || 780,
+          autoHideMenuBar: true,
+          title: 'PRIME X CYBERCORE™',
+          backgroundColor: '#050811',
+          webPreferences: {
+            session: ses,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        });
+        this.auxWindows.add(win);
+        win.once('closed', () => {
+          this.auxWindows.delete(win);
+        });
+        const firstUrl = Array.isArray(details.url) ? details.url[0] : details.url;
+        if (firstUrl) {
+          await win.loadURL(firstUrl).catch(() => undefined);
+        }
+        bridge.addTab(win.webContents, win);
+        return win;
+      },
+      removeWindow: (win) => {
+        if (win !== this.win && !win.isDestroyed()) {
+          win.close();
+        }
+      }
+    });
+
+    this.extensionBridges.set(ses, bridge);
+    return bridge;
+  }
+
+  private selectSlotFromExtension(slotId: number): void {
+    this.store.setSelectedSlotId(slotId);
+    const slot = this.slots.get(slotId);
+    if (slot?.view && !slot.view.webContents.isDestroyed()) {
+      const bridge = this.extensionBridges.get(slot.view.webContents.session);
+      bridge?.selectTab(slot.view.webContents);
+    }
+    if (!this.win.isDestroyed()) {
+      this.win.webContents.send('slot:selected', slotId);
+    }
+  }
+
+  public notifySlotSelected(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && !slot.view.webContents.isDestroyed()) {
+      const bridge = this.extensionBridges.get(slot.view.webContents.session);
+      bridge?.selectTab(slot.view.webContents);
+    }
+  }
+
+  public async setSessionMode(mode: SessionMode): Promise<void> {
+    if (this.getSessionMode() === mode) return;
+    this.store.setSessionMode(mode);
+    this.initQueue = [];
+
+    for (const slot of this.slots.values()) {
+      slot.partition = this.getPartitionName(slot.slotId);
+      slot.extensionsLoaded.clear();
+      if (slot.view) {
+        const wc = slot.view.webContents;
+        this.webContentsToSlot.delete(wc.id);
+        const bridge = this.extensionBridges.get(wc.session);
+        try {
+          if (!wc.isDestroyed()) {
+            bridge?.removeTab(wc);
+          }
+          if (!this.win.isDestroyed()) {
+            this.win.contentView.removeChildView(slot.view);
+          }
+          if (!wc.isDestroyed()) {
+            wc.close();
+          }
+        } catch {
+          // Ignore already closed webContents
+        }
+        slot.view = null;
+      }
+      slot.state.isInitialized = false;
+      slot.state.isQueued = false;
+      slot.state.isLoading = false;
+      slot.state.webContentsId = undefined;
+      this.emitSlotUpdate(slot.slotId);
+    }
+
+    if (mode === 'shared') {
+      const sharedSes = this.getSharedSession();
+      this.ensureExtensionBridge(sharedSes);
+      await this.loadAllEnabledExtensionsIntoSession(sharedSes);
+    }
+  }
+
+  private attachProxyLoginHandler(): void {
+    if (this.loginHandlerAttached) return;
+    this.loginHandlerAttached = true;
+
+    app.on('login', (event, webContents, _request, authInfo, callback) => {
+      if (!authInfo.isProxy) return;
+      const slotId = this.webContentsToSlot.get(webContents.id);
+      if (!slotId) return;
+      const slot = this.slots.get(slotId);
+      if (slot && slot.state.proxy.enabled && slot.state.proxy.username) {
+        event.preventDefault();
+        callback(slot.state.proxy.username, slot.state.proxy.password || '');
+      }
+    });
+  }
+
+  public ensureSlotRecord(slotId: number): ManagedSlot {
+    let existing = this.slots.get(slotId);
+    if (existing) {
+      return existing;
+    }
+
+    const persisted = this.store.getSlotData(slotId);
+    const slot: ManagedSlot = {
+      slotId,
+      partition: this.getPartitionName(slotId),
+      view: null,
+      bounds: null,
+      extensionsLoaded: new Set<string>(),
+      state: {
+        slotId,
+        url: persisted.url || 'https://www.google.com',
+        title: `Slot #${slotId}`,
+        isLoading: false,
+        canGoBack: false,
+        canGoForward: false,
+        isSleeping: false,
+        isInitialized: false,
+        isQueued: false,
+        proxy: { ...persisted.proxy },
+        historyCount: persisted.history.length
+      }
+    };
+    this.slots.set(slotId, slot);
+    return slot;
+  }
+
+  public getAllSlotStates(count: number): Record<number, SlotRuntimeState> {
+    const result: Record<number, SlotRuntimeState> = {};
+    for (let i = 1; i <= count; i++) {
+      result[i] = { ...this.ensureSlotRecord(i).state };
+    }
+    return result;
+  }
+
+  public getZoomedSlotId(): number | null {
+    return this.zoomedSlotId;
+  }
+
+  public setZoomedSlot(slotId: number | null): void {
+    this.zoomedSlotId = slotId;
+    if (slotId !== null) {
+      this.ensureSlotRecord(slotId);
+      this.enqueueSlots([slotId]);
+    }
+    this.syncAllViewVisibilityAndBounds();
+  }
+
+  public setOverlayActive(active: boolean): void {
+    this.overlayActive = active;
+    this.syncAllViewVisibilityAndBounds();
+  }
+
+  public setMinToolbarY(y: number): void {
+    if (Number.isFinite(y) && y >= 0) {
+      this.minToolbarY = Math.round(y);
+    }
+  }
+
+  public updateBounds(boundsList: SlotBoundsPayload[], minToolbarY?: number): void {
+    if (typeof minToolbarY === 'number' && Number.isFinite(minToolbarY)) {
+      this.minToolbarY = Math.round(minToolbarY);
+    }
+
+    const toQueue: number[] = [];
+    const incomingIds = new Set<number>();
+
+    for (const b of boundsList) {
+      incomingIds.add(b.slotId);
+      const slot = this.ensureSlotRecord(b.slotId);
+      slot.bounds = { ...b };
+
+      if (b.visible && !slot.state.isSleeping && !slot.state.isInitialized && !slot.state.isQueued) {
+        toQueue.push(b.slotId);
+      }
+    }
+
+    // Hide views that are no longer in the active visible layout
+    for (const [id, slot] of this.slots.entries()) {
+      if (!incomingIds.has(id) && slot.view) {
+        slot.bounds = slot.bounds ? { ...slot.bounds, visible: false } : null;
+        slot.view.setVisible(false);
+      }
+    }
+
+    this.syncAllViewVisibilityAndBounds();
+
+    if (toQueue.length > 0) {
+      this.enqueueSlots(toQueue);
+    }
+  }
+
+  private syncAllViewVisibilityAndBounds(): void {
+    if (this.win.isDestroyed()) return;
+
+    for (const slot of this.slots.values()) {
+      const view = slot.view;
+      if (!view) continue;
+
+      if (this.overlayActive || slot.state.isSleeping) {
+        view.setVisible(false);
+        continue;
+      }
+
+      if (this.zoomedSlotId !== null && slot.slotId !== this.zoomedSlotId) {
+        view.setVisible(false);
+        continue;
+      }
+
+      const b = slot.bounds;
+      if (!b || !b.visible || b.width < 20 || b.height < 20) {
+        view.setVisible(false);
+        continue;
+      }
+
+      // Guard so views never overlap the top global toolbar / quick links bar
+      const clampedY = Math.max(Math.round(b.y), this.minToolbarY);
+      const heightLost = Math.max(0, clampedY - Math.round(b.y));
+      const clampedH = Math.max(0, Math.round(b.height) - heightLost);
+
+      if (clampedH < 20) {
+        view.setVisible(false);
+        continue;
+      }
+
+      view.setBounds({
+        x: Math.round(b.x),
+        y: clampedY,
+        width: Math.round(b.width),
+        height: clampedH
+      });
+      view.setVisible(true);
+    }
+  }
+
+  public enqueueSlots(slotIds: number[]): void {
+    let added = false;
+    for (const slotId of slotIds) {
+      const slot = this.ensureSlotRecord(slotId);
+      if (slot.state.isSleeping || slot.state.isInitialized || this.initQueue.includes(slotId)) {
+        continue;
+      }
+      slot.state.isQueued = true;
+      this.initQueue.push(slotId);
+      this.emitSlotUpdate(slotId);
+      added = true;
+    }
+
+    if (added && !this.queueRunning) {
+      void this.processInitQueue();
+    }
+  }
+
+  private async processInitQueue(): Promise<void> {
+    this.queueRunning = true;
+    try {
+      while (this.initQueue.length > 0 && !this.win.isDestroyed()) {
+        const batch = this.initQueue.splice(0, STAGGER_BATCH_SIZE);
+        await Promise.all(batch.map((slotId) => this.initializeSlotView(slotId)));
+        if (this.initQueue.length > 0) {
+          await new Promise((resolve) => setTimeout(resolve, STAGGER_DELAY_MS));
+        }
+      }
+    } finally {
+      this.queueRunning = false;
+    }
+  }
+
+  private async initializeSlotView(slotId: number): Promise<void> {
+    if (this.win.isDestroyed()) return;
+    const slot = this.ensureSlotRecord(slotId);
+    slot.state.isQueued = false;
+
+    if (slot.state.isSleeping || slot.view) {
+      this.emitSlotUpdate(slotId);
+      return;
+    }
+
+    const ses = this.getSlotSession(slotId);
+    this.attachDownloadHandler(slotId, ses);
+
+    // Ensure Chrome extension bridge & preloads are attached BEFORE creating WebContentsView
+    const bridge = this.ensureExtensionBridge(ses);
+
+    // Apply per-slot proxy configuration before initial navigation
+    await this.applyProxyToSession(ses, slot.state.proxy);
+
+    // Load all enabled persisted Chrome extensions into this session
+    await this.loadAllEnabledExtensionsIntoSlot(slotId, ses);
+
+    const view = new WebContentsView({
+      webPreferences: {
+        partition: slot.partition,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false
+      }
+    });
+
+    slot.view = view;
+    slot.state.isInitialized = true;
+    slot.state.webContentsId = view.webContents.id;
+    this.webContentsToSlot.set(view.webContents.id, slotId);
+
+    const wc = view.webContents;
+    bridge.addTab(wc, this.win);
+    if (slotId === this.store.getState().selectedSlotId) {
+      bridge.selectTab(wc);
+    }
+
+    // Preserve session context for OAuth/2FA/blank popups inside the same partition
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 560,
+            height: 700,
+            autoHideMenuBar: true,
+            title: `Tab #${slotId} Popup`,
+            webPreferences: {
+              partition: slot.partition,
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true
+            }
+          }
+        };
+      }
+      return { action: 'deny' };
+    });
+
+    wc.on('did-create-window', (childWin) => {
+      bridge.addTab(childWin.webContents, childWin);
+    });
+
+    wc.on('did-start-loading', () => {
+      slot.state.isLoading = true;
+      slot.state.lastError = undefined;
+      this.emitSlotUpdate(slotId);
+    });
+
+    wc.on('did-stop-loading', () => {
+      slot.state.isLoading = false;
+      slot.state.canGoBack = wc.navigationHistory.canGoBack();
+      slot.state.canGoForward = wc.navigationHistory.canGoForward();
+      this.emitSlotUpdate(slotId);
+    });
+
+    const recordNavigation = (navUrl: string) => {
+      if (!navUrl || navUrl === 'about:blank') return;
+      const title = wc.getTitle() || navUrl;
+      slot.state.url = navUrl;
+      slot.state.title = title;
+      slot.state.canGoBack = wc.navigationHistory.canGoBack();
+      slot.state.canGoForward = wc.navigationHistory.canGoForward();
+      this.store.setSlotUrl(slotId, navUrl);
+      this.store.appendSlotHistory(slotId, navUrl, title);
+      slot.state.historyCount = this.store.getSlotHistory(slotId).length;
+      this.emitSlotUpdate(slotId);
+    };
+
+    wc.on('did-navigate', (_event, navUrl) => {
+      recordNavigation(navUrl);
+    });
+
+    wc.on('did-navigate-in-page', (_event, navUrl, isMainFrame) => {
+      if (isMainFrame) {
+        recordNavigation(navUrl);
+      }
+    });
+
+    wc.on('page-title-updated', (_event, title) => {
+      slot.state.title = title || slot.state.url;
+      this.store.updateLatestHistoryTitle(slotId, slot.state.url, title);
+      this.emitSlotUpdate(slotId);
+    });
+
+    wc.on('page-favicon-updated', (_event, favicons) => {
+      if (favicons && favicons.length > 0) {
+        slot.state.favicon = favicons[0];
+        this.emitSlotUpdate(slotId);
+      }
+    });
+
+    wc.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return; // -3 is ERR_ABORTED (normal redirect)
+      slot.state.isLoading = false;
+      slot.state.lastError = `${errorDescription} (${errorCode}) on ${validatedURL}`;
+      this.emitSlotUpdate(slotId);
+    });
+
+    this.win.contentView.addChildView(view);
+    this.syncAllViewVisibilityAndBounds();
+
+    const targetUrl = normalizeUrlInput(slot.state.url);
+    slot.state.url = targetUrl;
+    this.emitSlotUpdate(slotId);
+    wc.loadURL(targetUrl).catch((err) => {
+      slot.state.lastError = String(err);
+      this.emitSlotUpdate(slotId);
+    });
+  }
+
+  public async navigateSlot(slotId: number, rawInput: string): Promise<void> {
+    const slot = this.ensureSlotRecord(slotId);
+    const targetUrl = normalizeUrlInput(rawInput);
+    slot.state.url = targetUrl;
+    slot.state.lastError = undefined;
+    this.store.setSlotUrl(slotId, targetUrl);
+
+    if (slot.state.isSleeping) {
+      slot.state.isSleeping = false;
+    }
+
+    if (!slot.view) {
+      this.enqueueSlots([slotId]);
+      this.emitSlotUpdate(slotId);
+      return;
+    }
+
+    this.emitSlotUpdate(slotId);
+    try {
+      await slot.view.webContents.loadURL(targetUrl);
+    } catch (err) {
+      slot.state.lastError = String(err);
+      this.emitSlotUpdate(slotId);
+    }
+  }
+
+  public async navigateAllVisible(slotIds: number[], rawInput: string): Promise<void> {
+    const targetUrl = normalizeUrlInput(rawInput);
+    for (const slotId of slotIds) {
+      const slot = this.ensureSlotRecord(slotId);
+      slot.state.url = targetUrl;
+      slot.state.isSleeping = false;
+      this.store.setSlotUrl(slotId, targetUrl);
+      this.emitSlotUpdate(slotId);
+    }
+
+    // Stagger navigations in batches so 30 panes don't spike CPU all at once
+    for (let i = 0; i < slotIds.length; i += STAGGER_BATCH_SIZE) {
+      const batch = slotIds.slice(i, i + STAGGER_BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (slotId) => {
+          const slot = this.ensureSlotRecord(slotId);
+          if (!slot.view) {
+            this.enqueueSlots([slotId]);
+          } else {
+            await slot.view.webContents.loadURL(targetUrl).catch(() => undefined);
+          }
+        })
+      );
+      if (i + STAGGER_BATCH_SIZE < slotIds.length) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+    }
+  }
+
+  public goBack(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && slot.view.webContents.navigationHistory.canGoBack()) {
+      slot.view.webContents.navigationHistory.goBack();
+    }
+  }
+
+  public goForward(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && slot.view.webContents.navigationHistory.canGoForward()) {
+      slot.view.webContents.navigationHistory.goForward();
+    }
+  }
+
+  public reload(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (!slot) return;
+    if (slot.state.isSleeping || !slot.view) {
+      void this.wakeSlot(slotId);
+      return;
+    }
+    slot.view.webContents.reload();
+  }
+
+  public focusSlotWebContents(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && !slot.state.isSleeping) {
+      slot.view.webContents.focus();
+    }
+  }
+
+  public sleepSlot(slotId: number): void {
+    const slot = this.ensureSlotRecord(slotId);
+    this.initQueue = this.initQueue.filter((id) => id !== slotId);
+    slot.state.isQueued = false;
+
+    if (slot.view) {
+      const wc = slot.view.webContents;
+      const wcId = wc.id;
+      this.webContentsToSlot.delete(wcId);
+      const bridge = this.extensionBridges.get(wc.session);
+      try {
+        if (!wc.isDestroyed()) {
+          bridge?.removeTab(wc);
+        }
+        if (!this.win.isDestroyed()) {
+          this.win.contentView.removeChildView(slot.view);
+        }
+        if (!wc.isDestroyed()) {
+          wc.close();
+        }
+      } catch {
+        // Ignore already closed webContents
+      }
+      slot.view = null;
+    }
+
+    slot.state.isSleeping = true;
+    slot.state.isInitialized = false;
+    slot.state.isLoading = false;
+    slot.state.webContentsId = undefined;
+    slot.extensionsLoaded.clear();
+
+    if (this.zoomedSlotId === slotId) {
+      this.zoomedSlotId = null;
+    }
+    this.emitSlotUpdate(slotId);
+  }
+
+  public wakeSlot(slotId: number): void {
+    const slot = this.ensureSlotRecord(slotId);
+    if (!slot.state.isSleeping && slot.view) return;
+    slot.state.isSleeping = false;
+    this.emitSlotUpdate(slotId);
+    this.enqueueSlots([slotId]);
+  }
+
+  public sleepNonSelectedSlots(selectedSlotId: number, maxSlotId: number): void {
+    for (let i = 1; i <= maxSlotId; i++) {
+      if (i !== selectedSlotId) {
+        this.sleepSlot(i);
+      }
+    }
+  }
+
+  public wakeVisibleSlots(visibleSlotIds: number[]): void {
+    const toWake: number[] = [];
+    for (const id of visibleSlotIds) {
+      const slot = this.ensureSlotRecord(id);
+      if (slot.state.isSleeping || !slot.state.isInitialized) {
+        slot.state.isSleeping = false;
+        toWake.push(id);
+        this.emitSlotUpdate(id);
+      }
+    }
+    if (toWake.length > 0) {
+      this.enqueueSlots(toWake);
+    }
+  }
+
+  public async clearSlotData(slotId: number): Promise<void> {
+    const slot = this.ensureSlotRecord(slotId);
+    const ses = this.getSlotSession(slotId);
+
+    await ses.clearStorageData({
+      storages: [
+        'cookies',
+        'filesystem',
+        'indexdb',
+        'localstorage',
+        'shadercache',
+        'websql',
+        'serviceworkers',
+        'cachestorage'
+      ]
+    });
+    await ses.clearCache();
+    await ses.clearAuthCache();
+
+    this.store.clearSlotHistory(slotId);
+    slot.state.historyCount = 0;
+    this.emitSlotUpdate(slotId);
+
+    if (slot.view && !slot.state.isSleeping) {
+      slot.view.webContents.reloadIgnoringCache();
+    }
+  }
+
+  public async setSlotProxy(slotId: number, proxy: ProxyConfig): Promise<void> {
+    const slot = this.ensureSlotRecord(slotId);
+    slot.state.proxy = { ...proxy };
+    this.store.setSlotProxy(slotId, proxy);
+    const ses = this.getSlotSession(slotId);
+    await this.applyProxyToSession(ses, proxy);
+    this.emitSlotUpdate(slotId);
+
+    if (slot.view && !slot.state.isSleeping) {
+      slot.view.webContents.reload();
+    }
+  }
+
+  private async applyProxyToSession(ses: Electron.Session, proxy: ProxyConfig): Promise<void> {
+    if (!proxy || !proxy.enabled || !proxy.host.trim() || !proxy.port) {
+      await ses.setProxy({ mode: 'direct' });
+      return;
+    }
+
+    const scheme = proxy.protocol === 'socks5' ? 'socks5' : proxy.protocol === 'https' ? 'https' : 'http';
+    const proxyRules = `${scheme}=${proxy.host.trim()}:${Number(proxy.port)}`;
+    await ses.setProxy({
+      mode: 'fixed_servers',
+      proxyRules,
+      proxyBypassRules: proxy.bypassRules || 'localhost,127.0.0.1'
+    });
+  }
+
+  private getAllSessionExtensions(ses: Electron.Session): Electron.Extension[] {
+    const shim = ses as unknown as SessionExtensionsShim;
+    if (shim.extensions && typeof shim.extensions.getAllExtensions === 'function') {
+      return shim.extensions.getAllExtensions();
+    }
+    return typeof ses.getAllExtensions === 'function' ? ses.getAllExtensions() : [];
+  }
+
+  private async loadExtensionIntoSession(
+    ses: Electron.Session,
+    extPath: string
+  ): Promise<Electron.Extension> {
+    this.ensureExtensionBridge(ses);
+    const resolved = path.resolve(extPath);
+    const alreadyLoaded = this.getAllSessionExtensions(ses).find(
+      (ext) => path.resolve(ext.path).toLowerCase() === resolved.toLowerCase()
+    );
+    if (alreadyLoaded) {
+      this.getLoadedSetForSession(ses).add(resolved);
+      return alreadyLoaded;
+    }
+
+    const shim = ses as unknown as SessionExtensionsShim;
+    const loaded =
+      shim.extensions && typeof shim.extensions.loadExtension === 'function'
+        ? await shim.extensions.loadExtension(resolved, { allowFileAccess: true })
+        : await ses.loadExtension(resolved, { allowFileAccess: true });
+
+    this.getLoadedSetForSession(ses).add(resolved);
+    return loaded;
+  }
+
+  private removeExtensionFromSession(ses: Electron.Session, extensionId: string, extPath?: string): void {
+    const shim = ses as unknown as SessionExtensionsShim;
+    if (shim.extensions && typeof shim.extensions.removeExtension === 'function') {
+      shim.extensions.removeExtension(extensionId);
+    } else {
+      ses.removeExtension(extensionId);
+    }
+    if (extPath) {
+      this.getLoadedSetForSession(ses).delete(path.resolve(extPath));
+    }
+  }
+
+  private attachDownloadHandler(slotId: number, ses: Electron.Session): void {
+    if (this.downloadAttachedSlots.has(slotId)) return;
+    this.downloadAttachedSlots.add(slotId);
+
+    ses.on('will-download', (_event, item) => {
+      const id = `${slotId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry: DownloadEntry = {
+        id,
+        slotId,
+        filename: item.getFilename(),
+        url: item.getURL(),
+        savePath: item.getSavePath() || '',
+        totalBytes: item.getTotalBytes(),
+        receivedBytes: item.getReceivedBytes(),
+        state: 'progressing',
+        timestamp: Date.now()
+      };
+      this.store.upsertSlotDownload(slotId, entry);
+      this.emitDownloadUpdate(entry);
+
+      item.on('updated', (_e, state) => {
+        entry.savePath = item.getSavePath() || entry.savePath;
+        entry.receivedBytes = item.getReceivedBytes();
+        entry.totalBytes = item.getTotalBytes();
+        entry.state = state === 'interrupted' ? 'interrupted' : 'progressing';
+        this.store.upsertSlotDownload(slotId, { ...entry });
+        this.emitDownloadUpdate({ ...entry });
+      });
+
+      item.once('done', (_e, state) => {
+        entry.savePath = item.getSavePath() || entry.savePath;
+        entry.receivedBytes = item.getReceivedBytes();
+        entry.totalBytes = item.getTotalBytes();
+        entry.state =
+          state === 'completed'
+            ? 'completed'
+            : state === 'cancelled'
+              ? 'cancelled'
+              : 'interrupted';
+        this.store.upsertSlotDownload(slotId, { ...entry });
+        this.emitDownloadUpdate({ ...entry });
+      });
+    });
+  }
+
+  private emitDownloadUpdate(entry: DownloadEntry): void {
+    if (!this.win.isDestroyed()) {
+      this.win.webContents.send('slot:downloadUpdated', entry);
+    }
+  }
+
+  private isExtensionAllowedForSlot(record: ExtensionRecord, slotId: number): boolean {
+    if (!record.enabled) return false;
+    if (!record.targetSlots || record.targetSlots === 'all') return true;
+    return Array.isArray(record.targetSlots) && record.targetSlots.includes(slotId);
+  }
+
+  private readExtensionManifestMeta(resolvedPath: string): {
+    name: string;
+    version: string;
+    description?: string;
+    iconDataUrl?: string;
+    permissions?: string[];
+    hostPermissions?: string[];
+    hasServiceWorker: boolean;
+    popupPath?: string;
+    optionsPath?: string;
+  } {
+    const manifestPath = path.join(resolvedPath, 'manifest.json');
+    let name = path.basename(resolvedPath);
+    let version = '';
+    let description: string | undefined;
+    let iconDataUrl: string | undefined;
+    let permissions: string[] | undefined;
+    let hostPermissions: string[] | undefined;
+    let hasServiceWorker = false;
+    let popupPath: string | undefined;
+    let optionsPath: string | undefined;
+
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+        name?: string;
+        version?: string;
+        description?: string;
+        icons?: Record<string, string>;
+        permissions?: string[];
+        host_permissions?: string[];
+        background?: { service_worker?: string; scripts?: string[] };
+        action?: { default_popup?: string; default_icon?: string | Record<string, string> };
+        browser_action?: { default_popup?: string; default_icon?: string | Record<string, string> };
+        options_page?: string;
+        options_ui?: { page?: string };
+      };
+      if (manifest.name && !manifest.name.startsWith('__MSG_')) {
+        name = manifest.name;
+      }
+      if (manifest.version) version = manifest.version;
+      if (manifest.description && !manifest.description.startsWith('__MSG_')) {
+        description = manifest.description;
+      }
+      permissions = Array.isArray(manifest.permissions) ? manifest.permissions : undefined;
+      hostPermissions = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : undefined;
+      hasServiceWorker = Boolean(manifest.background?.service_worker || manifest.background?.scripts?.length);
+      popupPath = manifest.action?.default_popup || manifest.browser_action?.default_popup;
+      optionsPath = manifest.options_page || manifest.options_ui?.page;
+
+      const iconCandidates: string[] = [];
+      const addIconObj = (obj?: string | Record<string, string>) => {
+        if (!obj) return;
+        if (typeof obj === 'string') {
+          iconCandidates.push(obj);
+          return;
+        }
+        for (const pref of ['48', '128', '32', '64', '16']) {
+          if (obj[pref]) iconCandidates.push(obj[pref]);
+        }
+        for (const v of Object.values(obj)) {
+          if (v) iconCandidates.push(v);
+        }
+      };
+      addIconObj(manifest.icons);
+      addIconObj(manifest.action?.default_icon);
+      addIconObj(manifest.browser_action?.default_icon);
+
+      for (const rel of iconCandidates) {
+        const abs = path.resolve(resolvedPath, rel);
+        if (abs.startsWith(resolvedPath) && fs.existsSync(abs)) {
+          const img = nativeImage.createFromPath(abs);
+          if (!img.isEmpty()) {
+            iconDataUrl = img.resize({ width: 32, height: 32 }).toDataURL();
+            break;
+          }
+        }
+      }
+    } catch {
+      // Keep fallback defaults
+    }
+
+    return {
+      name,
+      version,
+      description,
+      iconDataUrl,
+      permissions,
+      hostPermissions,
+      hasServiceWorker,
+      popupPath,
+      optionsPath
+    };
+  }
+
+  private async loadAllEnabledExtensionsIntoSession(ses: Electron.Session): Promise<void> {
+    this.ensureExtensionBridge(ses);
+    const loadedSet = this.getLoadedSetForSession(ses);
+    const records = this.store.getExtensions();
+    for (const record of records) {
+      if (!record.enabled) continue;
+      if (loadedSet.has(record.path)) continue;
+      try {
+        const ext = await this.loadExtensionIntoSession(ses, record.path);
+        const meta = this.readExtensionManifestMeta(record.path);
+        record.id = ext.id;
+        record.name = ext.name || meta.name || record.name;
+        record.version = ext.version || meta.version || record.version;
+        record.description = meta.description;
+        record.iconDataUrl = meta.iconDataUrl;
+        record.permissions = meta.permissions;
+        record.hostPermissions = meta.hostPermissions;
+        record.hasServiceWorker = meta.hasServiceWorker;
+        record.popupPath = meta.popupPath;
+        record.optionsPath = meta.optionsPath;
+        record.error = undefined;
+        this.store.upsertExtension(record);
+      } catch (err) {
+        record.error = err instanceof Error ? err.message : String(err);
+        this.store.upsertExtension(record);
+      }
+    }
+  }
+
+  private async loadAllEnabledExtensionsIntoSlot(slotId: number, ses: Electron.Session): Promise<void> {
+    const slot = this.ensureSlotRecord(slotId);
+    const loadedSet = this.getLoadedSetForSession(ses);
+    const records = this.store.getExtensions();
+    for (const record of records) {
+      if (!this.isExtensionAllowedForSlot(record, slotId)) continue;
+      if (slot.extensionsLoaded.has(record.path) || loadedSet.has(record.path)) {
+        slot.extensionsLoaded.add(record.path);
+        continue;
+      }
+      try {
+        const ext = await this.loadExtensionIntoSession(ses, record.path);
+        const meta = this.readExtensionManifestMeta(record.path);
+        slot.extensionsLoaded.add(record.path);
+        record.id = ext.id;
+        record.name = ext.name || meta.name || record.name;
+        record.version = ext.version || meta.version || record.version;
+        record.description = meta.description;
+        record.iconDataUrl = meta.iconDataUrl;
+        record.permissions = meta.permissions;
+        record.hostPermissions = meta.hostPermissions;
+        record.hasServiceWorker = meta.hasServiceWorker;
+        record.popupPath = meta.popupPath;
+        record.optionsPath = meta.optionsPath;
+        record.error = undefined;
+        this.store.upsertExtension(record);
+      } catch (err) {
+        record.error = err instanceof Error ? err.message : String(err);
+        this.store.upsertExtension(record);
+      }
+    }
+  }
+
+  public async addAndLoadExtension(
+    extPath: string,
+    target: 'all' | number = 'all'
+  ): Promise<ExtensionRecord> {
+    const resolved = path.resolve(extPath);
+    const manifestPath = path.join(resolved, 'manifest.json');
+    if (!fs.existsSync(manifestPath)) {
+      throw new Error(`manifest.json not found in "${resolved}". Select an unpacked Chrome extension folder.`);
+    }
+
+    const meta = this.readExtensionManifestMeta(resolved);
+    const existing = this.store
+      .getExtensions()
+      .find((e) => e.path.toLowerCase() === resolved.toLowerCase());
+
+    let targetSlots: 'all' | number[] = this.getSessionMode() === 'shared' || target === 'all' ? 'all' : [target];
+    if (existing && this.getSessionMode() === 'isolated') {
+      if (existing.targetSlots === 'all' || target === 'all') {
+        targetSlots = 'all';
+      } else if (Array.isArray(existing.targetSlots)) {
+        targetSlots = Array.from(new Set([...existing.targetSlots, target]));
+      }
+    }
+
+    const record: ExtensionRecord = {
+      path: resolved,
+      id: existing?.id,
+      name: meta.name,
+      version: meta.version,
+      description: meta.description,
+      iconDataUrl: meta.iconDataUrl,
+      permissions: meta.permissions,
+      hostPermissions: meta.hostPermissions,
+      hasServiceWorker: meta.hasServiceWorker,
+      enabled: true,
+      loadedSlots: 0,
+      targetSlots,
+      popupPath: meta.popupPath,
+      optionsPath: meta.optionsPath
+    };
+
+    const sessionsToLoad: Electron.Session[] = [];
+    if (this.getSessionMode() === 'shared') {
+      sessionsToLoad.push(this.getSharedSession());
+    } else {
+      const initializedSlots = Array.from(this.slots.values()).filter((s) => s.state.isInitialized);
+      const targetSlotIds =
+        target === 'all'
+          ? initializedSlots.length > 0
+            ? initializedSlots.map((s) => s.slotId)
+            : [1]
+          : [target];
+      for (const slotId of targetSlotIds) {
+        const ses = this.getSlotSession(slotId);
+        if (!sessionsToLoad.includes(ses)) sessionsToLoad.push(ses);
+      }
+    }
+
+    let loadedCount = 0;
+    for (const ses of sessionsToLoad) {
+      try {
+        const ext = await this.loadExtensionIntoSession(ses, resolved);
+        record.id = ext.id;
+        record.name = ext.name || record.name;
+        record.version = ext.version || record.version;
+        record.error = undefined;
+        loadedCount++;
+      } catch (err) {
+        record.error = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    for (const slot of this.slots.values()) {
+      if (this.getSessionMode() === 'shared' || (slot.state.isInitialized && this.isExtensionAllowedForSlot(record, slot.slotId))) {
+        if (!record.error) slot.extensionsLoaded.add(resolved);
+      }
+    }
+
+    record.loadedSlots = loadedCount;
+    this.store.upsertExtension(record);
+    return this.getExtensionStatuses().find((e) => e.path.toLowerCase() === resolved.toLowerCase()) || record;
+  }
+
+  public async reloadExtension(extPath: string): Promise<ExtensionRecord[]> {
+    const records = this.store.getExtensions();
+    const target = records.find((e) => e.path.toLowerCase() === extPath.toLowerCase());
+    if (!target) return this.getExtensionStatuses();
+
+    const meta = this.readExtensionManifestMeta(target.path);
+    target.name = meta.name;
+    target.version = meta.version;
+    target.description = meta.description;
+    target.iconDataUrl = meta.iconDataUrl;
+    target.permissions = meta.permissions;
+    target.hostPermissions = meta.hostPermissions;
+    target.hasServiceWorker = meta.hasServiceWorker;
+    target.popupPath = meta.popupPath;
+    target.optionsPath = meta.optionsPath;
+
+    const sessions = this.getActiveSessions();
+    for (const ses of sessions) {
+      if (target.id) {
+        try {
+          this.removeExtensionFromSession(ses, target.id, target.path);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
+    for (const slot of this.slots.values()) {
+      slot.extensionsLoaded.delete(target.path);
+    }
+
+    if (target.enabled) {
+      for (const ses of sessions) {
+        try {
+          const ext = await this.loadExtensionIntoSession(ses, target.path);
+          target.id = ext.id;
+          target.name = ext.name || target.name;
+          target.version = ext.version || target.version;
+          target.error = undefined;
+        } catch (err) {
+          target.error = err instanceof Error ? err.message : String(err);
+        }
+      }
+      if (!target.error) {
+        for (const slot of this.slots.values()) {
+          if (slot.state.isInitialized && this.isExtensionAllowedForSlot(target, slot.slotId)) {
+            slot.extensionsLoaded.add(target.path);
+          }
+        }
+      }
+    }
+
+    this.store.upsertExtension(target);
+    return this.getExtensionStatuses();
+  }
+
+  public async toggleExtensionEnabled(extPath: string, enabled: boolean): Promise<ExtensionRecord[]> {
+    const records = this.store.getExtensions();
+    const target = records.find((e) => e.path.toLowerCase() === extPath.toLowerCase());
+    if (!target) return this.getExtensionStatuses();
+
+    target.enabled = enabled;
+    this.store.upsertExtension(target);
+
+    for (const ses of this.getActiveSessions()) {
+      if (!enabled && target.id) {
+        try {
+          this.removeExtensionFromSession(ses, target.id, target.path);
+        } catch {
+          // Ignore
+        }
+      } else if (enabled) {
+        try {
+          const ext = await this.loadExtensionIntoSession(ses, target.path);
+          target.id = ext.id;
+          target.error = undefined;
+        } catch (err) {
+          target.error = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+
+    for (const slot of this.slots.values()) {
+      if (!enabled) {
+        slot.extensionsLoaded.delete(target.path);
+      } else if (!target.error && slot.state.isInitialized && this.isExtensionAllowedForSlot(target, slot.slotId)) {
+        slot.extensionsLoaded.add(target.path);
+      }
+    }
+
+    this.store.upsertExtension(target);
+    return this.getExtensionStatuses();
+  }
+
+  public async openExtensionPopup(
+    slotId: number,
+    extPath: string,
+    preferOptions = false
+  ): Promise<{ ok: boolean; message?: string }> {
+    const record = this.store
+      .getExtensions()
+      .find((e) => e.path.toLowerCase() === extPath.toLowerCase());
+    if (!record) {
+      return { ok: false, message: 'Extension not found.' };
+    }
+
+    const ses = this.getSlotSession(slotId);
+    const slot = this.ensureSlotRecord(slotId);
+    const loadedSet = this.getLoadedSetForSession(ses);
+
+    if (!loadedSet.has(record.path)) {
+      try {
+        const ext = await this.loadExtensionIntoSession(ses, record.path);
+        slot.extensionsLoaded.add(record.path);
+        record.id = ext.id;
+        record.error = undefined;
+        this.store.upsertExtension(record);
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    if (!record.id) {
+      return { ok: false, message: 'Extension ID unavailable. Load the tab first.' };
+    }
+
+    const targetPage = preferOptions
+      ? record.optionsPath || record.popupPath
+      : record.popupPath || record.optionsPath;
+    if (!targetPage) {
+      return {
+        ok: false,
+        message: `"${record.name}" runs as a content/background extension and has no popup page.`
+      };
+    }
+
+    const cleanPage = targetPage.replace(/^\/+/, '');
+    const extUrl = `chrome-extension://${record.id}/${cleanPage}`;
+
+    const popupWin = new BrowserWindow({
+      width: 420,
+      height: 620,
+      parent: this.win,
+      title: `${record.name}${this.getSessionMode() === 'isolated' ? ` — Tab #${slotId}` : ''}`,
+      autoHideMenuBar: true,
+      backgroundColor: '#0a101f',
+      webPreferences: {
+        session: ses,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+
+    await popupWin.loadURL(extUrl);
+    return { ok: true };
+  }
+
+  public getExtensionStatuses(): ExtensionRecord[] {
+    const records = this.store.getExtensions();
+    const activeSlots = Array.from(this.slots.values()).filter((s) => s.state.isInitialized);
+    const sharedLoaded = this.getLoadedSetForSession(this.getSharedSession());
+    const isShared = this.getSessionMode() === 'shared';
+
+    return records.map((rec) => {
+      const count = isShared
+        ? sharedLoaded.has(rec.path)
+          ? Math.max(1, activeSlots.length)
+          : 0
+        : activeSlots.filter((s) => this.getLoadedSetForSession(this.getSlotSession(s.slotId)).has(rec.path)).length;
+      return {
+        ...rec,
+        loadedSlots: count
+      };
+    });
+  }
+
+  public removeExtension(extPath: string): ExtensionRecord[] {
+    const records = this.store.getExtensions();
+    const target = records.find((e) => e.path.toLowerCase() === extPath.toLowerCase());
+    if (target?.id) {
+      for (const ses of this.getActiveSessions()) {
+        try {
+          this.removeExtensionFromSession(ses, target.id, target.path);
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    for (const slot of this.slots.values()) {
+      slot.extensionsLoaded.delete(extPath);
+    }
+    this.store.removeExtensionPath(extPath);
+    return this.getExtensionStatuses();
+  }
+
+  public async applyWorkspacePreset(preset: WorkspacePreset): Promise<void> {
+    this.store.setGridDimensions(preset.cols, preset.rows);
+    const total = preset.cols * preset.rows;
+
+    for (let slotId = 1; slotId <= total; slotId++) {
+      const slot = this.ensureSlotRecord(slotId);
+      const targetUrl = preset.slotUrls[slotId] || 'https://www.google.com';
+      const targetProxy = preset.slotProxies[slotId] || slot.state.proxy;
+
+      slot.state.url = targetUrl;
+      slot.state.proxy = { ...targetProxy };
+      slot.state.isSleeping = false;
+      this.store.setSlotUrl(slotId, targetUrl);
+      this.store.setSlotProxy(slotId, targetProxy);
+
+      const ses = this.getSlotSession(slotId);
+      await this.applyProxyToSession(ses, targetProxy);
+
+      if (slot.view) {
+        slot.view.webContents.loadURL(normalizeUrlInput(targetUrl)).catch(() => undefined);
+      }
+      this.emitSlotUpdate(slotId);
+    }
+  }
+
+  public emitSlotUpdate(slotId: number): void {
+    if (this.win.isDestroyed()) return;
+    const slot = this.slots.get(slotId);
+    if (!slot) return;
+    this.win.webContents.send('slot:updated', { ...slot.state });
+  }
+
+  public destroyAll(): void {
+    this.initQueue = [];
+    for (const auxWin of this.auxWindows) {
+      try {
+        if (!auxWin.isDestroyed()) auxWin.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this.auxWindows.clear();
+    for (const slot of this.slots.values()) {
+      if (slot.view) {
+        try {
+          slot.view.webContents.close();
+        } catch {
+          // Ignore
+        }
+        slot.view = null;
+      }
+    }
+    this.slots.clear();
+  }
+}
