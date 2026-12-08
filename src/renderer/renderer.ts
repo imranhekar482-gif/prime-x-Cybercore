@@ -21,7 +21,7 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.2' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.3' };
 
 interface PaneDomRefs {
   frame: HTMLDivElement;
@@ -1462,7 +1462,7 @@ function renderUpdateStatus(status: UpdateStatusPayload): void {
   } else if (status.state === 'checking') {
     updateBtnLabel.textContent = 'Checking...';
   } else {
-    updateBtnLabel.textContent = `v${status.currentVersion || '1.0.2'}`;
+    updateBtnLabel.textContent = `v${status.currentVersion || '1.0.3'}`;
     updateActionBtn.title = status.message || 'Check for Updates';
   }
 }
