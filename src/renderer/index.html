@@ -153,8 +153,9 @@
       </div>
     </section>
 
-    <!-- Chrome-Style Bookmarks Bar -->
+    <!-- Chrome-Style Bookmarks Bar & Animated Loading Bar -->
     <section id="bookmarks-bar" class="bookmarks-bar"></section>
+    <div id="chrome-load-bar" class="chrome-load-bar hidden" aria-hidden="true"></div>
 
     <!-- Floating Find in Page Bar (Ctrl+F) -->
     <div id="find-bar" class="find-bar hidden">
@@ -174,10 +175,27 @@
       <button id="exit-zoom-btn" class="primary-sm-btn">Restore Grid (Esc)</button>
     </div>
 
-    <!-- Main Multi-Tab Grid Viewport -->
-    <main id="grid-viewport">
-      <div id="grid-container"></div>
-    </main>
+    <!-- Main Browser Body + Right-Hand Gemini Side Panel -->
+    <div id="browser-body" class="browser-body">
+      <main id="grid-viewport">
+        <div id="grid-container"></div>
+      </main>
+
+      <aside id="gemini-side-panel" class="gemini-side-panel hidden" aria-label="Ask Gemini Side Panel">
+        <div class="gemini-panel-header">
+          <div class="gemini-panel-title">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            <span>Gemini</span>
+          </div>
+          <div class="gemini-panel-actions">
+            <button id="gemini-reload-btn" class="pane-btn" title="Reload Gemini" aria-label="Reload Gemini">&#x21BB;</button>
+            <button id="gemini-expand-btn" class="pane-btn" title="Open Gemini in Tab" aria-label="Open in Tab">&#x2922;</button>
+            <button id="gemini-close-btn" class="pane-btn" title="Close Side Panel" aria-label="Close Gemini Panel">&#x2715;</button>
+          </div>
+        </div>
+        <div id="gemini-panel-viewport" class="gemini-panel-viewport"></div>
+      </aside>
+    </div>
   </div>
 
   <!-- Modal / Chrome Menu Backdrop (hides WebContentsViews while open) -->

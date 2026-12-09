@@ -115,6 +115,7 @@ export interface NewTabShortcut {
   id: string;
   title: string;
   url: string;
+  icon?: string;
 }
 
 export interface BookmarkEntry {
@@ -146,6 +147,14 @@ export interface FindResultPayload {
 
 export interface SlotBoundsPayload {
   slotId: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visible: boolean;
+}
+
+export interface SidePanelBoundsPayload {
   x: number;
   y: number;
   width: number;

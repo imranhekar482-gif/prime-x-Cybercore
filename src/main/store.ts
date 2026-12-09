@@ -54,18 +54,24 @@ const DEFAULT_PROXY: ProxyConfig = {
 };
 
 const DEFAULT_QUICK_LINKS: QuickLink[] = [
-  { id: 'google', label: 'Google', url: 'https://www.google.com', color: '#4285F4' },
-  { id: 'gmail', label: 'Gmail', url: 'https://mail.google.com', color: '#EA4335' },
+  { id: 'google', label: 'Search', url: 'https://www.google.com', color: '#4285F4' },
+  { id: 'maps', label: 'Maps', url: 'https://maps.google.com', color: '#34A853' },
   { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com', color: '#FF0000' },
-  { id: 'drive', label: 'Drive', url: 'https://drive.google.com', color: '#34A853' },
-  { id: 'maps', label: 'Maps', url: 'https://maps.google.com', color: '#FBBC05' },
-  { id: 'docs', label: 'Docs', url: 'https://docs.google.com', color: '#4285F4' },
-  { id: 'sheets', label: 'Sheets', url: 'https://sheets.google.com', color: '#0F9D58' },
-  { id: 'calendar', label: 'Calendar', url: 'https://calendar.google.com', color: '#1A73E8' },
-  { id: 'meet', label: 'Meet', url: 'https://meet.google.com', color: '#00897B' },
+  { id: 'gemini', label: 'Gemini', url: 'https://gemini.google.com', color: '#8E24AA' },
+  { id: 'gmail', label: 'Gmail', url: 'https://mail.google.com', color: '#EA4335' },
+  { id: 'drive', label: 'Drive', url: 'https://drive.google.com', color: '#0F9D58' },
   { id: 'translate', label: 'Translate', url: 'https://translate.google.com', color: '#4285F4' },
   { id: 'photos', label: 'Photos', url: 'https://photos.google.com', color: '#F4B400' },
-  { id: 'gemini', label: 'Gemini', url: 'https://gemini.google.com', color: '#8E24AA' }
+  { id: 'calendar', label: 'Calendar', url: 'https://calendar.google.com', color: '#1A73E8' },
+  { id: 'meet', label: 'Meet', url: 'https://meet.google.com', color: '#00897B' },
+  { id: 'docs', label: 'Docs', url: 'https://docs.google.com', color: '#4285F4' },
+  { id: 'sheets', label: 'Sheets', url: 'https://sheets.google.com', color: '#0F9D58' },
+  { id: 'slides', label: 'Slides', url: 'https://slides.google.com', color: '#F4B400' },
+  { id: 'keep', label: 'Keep', url: 'https://keep.google.com', color: '#FBBC05' },
+  { id: 'news', label: 'News', url: 'https://news.google.com', color: '#1A73E8' },
+  { id: 'contacts', label: 'Contacts', url: 'https://contacts.google.com', color: '#1967D2' },
+  { id: 'aistudio', label: 'AI Studio', url: 'https://aistudio.google.com', color: '#6366F1' },
+  { id: 'notebooklm', label: 'NotebookLM', url: 'https://notebooklm.google.com', color: '#10B981' }
 ];
 
 const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
@@ -210,7 +216,7 @@ export class AppStore {
           : defaults.operators,
         presets: Array.isArray(parsed.presets) ? parsed.presets : [],
         extensions: Array.isArray(parsed.extensions) ? parsed.extensions : [],
-        quickLinks: Array.isArray(parsed.quickLinks) && parsed.quickLinks.length >= 12
+        quickLinks: Array.isArray(parsed.quickLinks) && parsed.quickLinks.length >= 18
           ? parsed.quickLinks
           : defaults.quickLinks,
         bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : defaults.bookmarks,
@@ -325,25 +331,30 @@ export class AppStore {
     return [...this.data.newTabShortcuts];
   }
 
-  public addNewTabShortcut(title: string, rawUrl: string): NewTabShortcut[] {
+  public addNewTabShortcut(title: string, rawUrl: string, icon?: string): NewTabShortcut[] {
     const cleanUrl = this.normalizeShortcutUrl(rawUrl);
     if (!cleanUrl) return this.getNewTabShortcuts();
     const cleanTitle = title.trim() || this.deriveTitleFromUrl(cleanUrl);
+    const cleanIcon = (icon || '').trim().slice(0, 8) || undefined;
     this.data.newTabShortcuts.push({
       id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: cleanTitle.slice(0, 32),
-      url: cleanUrl
+      url: cleanUrl,
+      ...(cleanIcon ? { icon: cleanIcon } : {})
     });
     this.scheduleSave();
     return this.getNewTabShortcuts();
   }
 
-  public updateNewTabShortcut(id: string, title: string, rawUrl: string): NewTabShortcut[] {
+  public updateNewTabShortcut(id: string, title: string, rawUrl: string, icon?: string): NewTabShortcut[] {
     const sc = this.data.newTabShortcuts.find((s) => s.id === id);
     if (sc) {
       const cleanUrl = this.normalizeShortcutUrl(rawUrl);
       if (cleanUrl) sc.url = cleanUrl;
       sc.title = (title.trim() || this.deriveTitleFromUrl(sc.url)).slice(0, 32);
+      const cleanIcon = (icon || '').trim().slice(0, 8);
+      if (cleanIcon) sc.icon = cleanIcon;
+      else delete sc.icon;
       this.scheduleSave();
     }
     return this.getNewTabShortcuts();

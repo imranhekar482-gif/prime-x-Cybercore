@@ -6,6 +6,7 @@ import type {
   ProxyConfig,
   ProxyProtocol,
   SearchEngineId,
+  SidePanelBoundsPayload,
   SlotBoundsPayload,
   SlotRuntimeState,
   ThemeMode,
@@ -23,7 +24,14 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.8' };
+let geminiPanelOpen = false;
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.0.0' };
+
+function formatDisplayVersion(raw?: string): string {
+  const clean = (raw || '2.0.0').trim();
+  if (/^2\.0(\.0)?$/.test(clean)) return '2.0';
+  return clean;
+}
 
 interface PaneDomRefs {
   frame: HTMLDivElement;
@@ -79,6 +87,12 @@ const globalMenuBtn = document.getElementById('global-menu-btn') as HTMLButtonEl
 const menuUpdateDot = document.getElementById('menu-update-dot') as HTMLSpanElement;
 
 const bookmarksBar = document.getElementById('bookmarks-bar') as HTMLElement;
+const chromeLoadBar = document.getElementById('chrome-load-bar') as HTMLDivElement;
+const geminiSidePanel = document.getElementById('gemini-side-panel') as HTMLElement;
+const geminiPanelViewport = document.getElementById('gemini-panel-viewport') as HTMLDivElement;
+const geminiReloadBtn = document.getElementById('gemini-reload-btn') as HTMLButtonElement;
+const geminiExpandBtn = document.getElementById('gemini-expand-btn') as HTMLButtonElement;
+const geminiCloseBtn = document.getElementById('gemini-close-btn') as HTMLButtonElement;
 const findBar = document.getElementById('find-bar') as HTMLDivElement;
 const findInput = document.getElementById('find-input') as HTMLInputElement;
 const findCount = document.getElementById('find-count') as HTMLSpanElement;
@@ -99,6 +113,7 @@ const gridViewport = document.getElementById('grid-viewport') as HTMLElement;
 const gridContainer = document.getElementById('grid-container') as HTMLDivElement;
 
 const modalBackdrop = document.getElementById('modal-backdrop') as HTMLDivElement;
+const modalDialog = document.getElementById('modal-dialog') as HTMLDivElement;
 const modalTitle = document.getElementById('modal-title') as HTMLHeadingElement;
 const modalBody = document.getElementById('modal-body') as HTMLDivElement;
 const modalCloseBtn = document.getElementById('modal-close-btn') as HTMLButtonElement;
@@ -235,7 +250,11 @@ function renderChromeTabStrip(): void {
     tab.setAttribute('aria-selected', String(isActive));
     tab.title = isNewTab ? 'New Tab' : `${displayTitle} — ${slot?.url || ''}`;
 
-    if (slot?.favicon && !isNewTab) {
+    if (slot?.isLoading) {
+      const sp = document.createElement('span');
+      sp.className = 'chrome-tab-spinner';
+      tab.appendChild(sp);
+    } else if (slot?.favicon && !isNewTab) {
       const img = document.createElement('img');
       img.className = 'chrome-tab-favicon';
       img.src = slot.favicon;
@@ -407,6 +426,7 @@ function updateGlobalHeaderUI(): void {
   globalBackBtn.disabled = !selectedSlot?.canGoBack;
   globalForwardBtn.disabled = !selectedSlot?.canGoForward;
   globalReloadBtn.innerHTML = selectedSlot?.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
+  chromeLoadBar.classList.toggle('hidden', !selectedSlot?.isLoading);
 
   const seMeta = getSearchEngineMeta(state.searchEngine || 'google');
   searchEngineBadge.textContent = seMeta.badge;
@@ -450,6 +470,7 @@ function selectSlot(slotId: number, notifyMain = true): void {
   globalBackBtn.disabled = !slot?.canGoBack;
   globalForwardBtn.disabled = !slot?.canGoForward;
   globalReloadBtn.innerHTML = slot?.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
+  chromeLoadBar.classList.toggle('hidden', !slot?.isLoading);
   renderChromeTabStrip();
   updateBookmarkStar();
   syncToolbarExtensionActions();
@@ -741,7 +762,28 @@ function syncBoundsNow(): void {
     });
   }
 
-  void api.updateSlotBounds(bounds, minToolbarY);
+  let geminiBounds: SidePanelBoundsPayload | null = null;
+  if (geminiPanelOpen && !geminiSidePanel.classList.contains('hidden')) {
+    const gr = geminiPanelViewport.getBoundingClientRect();
+    geminiBounds = {
+      x: Math.round(gr.left),
+      y: Math.round(gr.top),
+      width: Math.max(0, Math.round(gr.width)),
+      height: Math.max(0, Math.round(gr.height)),
+      visible: gr.width >= 40 && gr.height >= 40
+    };
+  } else {
+    geminiBounds = { x: 0, y: 0, width: 0, height: 0, visible: false };
+  }
+
+  void api.updateSlotBounds(bounds, minToolbarY, geminiBounds);
+}
+
+function toggleGeminiPanel(forceOpen?: boolean): void {
+  geminiPanelOpen = typeof forceOpen === 'boolean' ? forceOpen : !geminiPanelOpen;
+  geminiSidePanel.classList.toggle('hidden', !geminiPanelOpen);
+  askGeminiBtn.classList.toggle('active', geminiPanelOpen);
+  scheduleBoundsSync();
 }
 
 async function navigateByGlobalMode(rawInput: string): Promise<void> {
@@ -771,9 +813,15 @@ async function toggleZoom(slotId: number | null): Promise<void> {
   rebuildGrid();
 }
 
-function openModal(title: string, renderFn: (container: HTMLDivElement) => void): void {
+async function openModal(
+  title: string,
+  renderFn: (container: HTMLDivElement) => void,
+  variant: 'modal' | 'dropdown' = 'modal'
+): Promise<void> {
   modalOpen = true;
-  void api.setOverlayActive(true);
+  await api.setOverlayActive(true);
+  modalBackdrop.classList.toggle('dropdown-right', variant === 'dropdown');
+  modalDialog.classList.toggle('chrome-dropdown-dialog', variant === 'dropdown');
   modalTitle.textContent = title;
   modalBody.innerHTML = '';
   renderFn(modalBody);
@@ -784,35 +832,64 @@ function closeModal(): void {
   if (!modalOpen) return;
   modalOpen = false;
   modalBackdrop.classList.add('hidden');
+  modalBackdrop.classList.remove('dropdown-right');
+  modalDialog.classList.remove('chrome-dropdown-dialog');
   modalBody.innerHTML = '';
   void api.setOverlayActive(false);
 }
 
 function openGoogleAppsModal(): void {
-  openModal('Google Apps', (body) => {
-    const info = document.createElement('div');
-    info.className = 'info-banner';
-    info.textContent = `Opens in ${state.addressMode === 'all' ? 'All Open Tabs' : `Tab #${state.selectedSlotId}`} (${state.sessionMode === 'isolated' ? 'Isolated' : 'Shared'}).`;
-    body.appendChild(info);
+  void openModal(
+    'Google Apps',
+    (body) => {
+      const favLabel = document.createElement('div');
+      favLabel.className = 'apps-sec-label';
+      favLabel.textContent = 'Your Favorites';
+      body.appendChild(favLabel);
 
-    const grid = document.createElement('div');
-    grid.className = 'google-apps-grid';
-    for (const link of state.quickLinks) {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'google-app-tile';
-      tile.innerHTML = `
-        <span class="google-app-badge" style="background:${escapeHtml(link.color)};">${escapeHtml(link.label.charAt(0))}</span>
-        <span>${escapeHtml(link.label)}</span>
-      `;
-      tile.addEventListener('click', () => {
-        closeModal();
-        void navigateByGlobalMode(link.url);
+      const favGrid = document.createElement('div');
+      favGrid.className = 'google-apps-grid';
+
+      const moreLabel = document.createElement('div');
+      moreLabel.className = 'apps-sec-label';
+      moreLabel.textContent = 'More Google Apps';
+
+      const moreGrid = document.createElement('div');
+      moreGrid.className = 'google-apps-grid';
+
+      state.quickLinks.forEach((link, idx) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'google-app-tile';
+        tile.innerHTML = `
+          <span class="google-app-badge" style="background:${escapeHtml(link.color)};">${escapeHtml(link.label.charAt(0))}</span>
+          <span>${escapeHtml(link.label)}</span>
+        `;
+        tile.addEventListener('click', () => {
+          closeModal();
+          void navigateByGlobalMode(link.url);
+        });
+        (idx < 9 ? favGrid : moreGrid).appendChild(tile);
       });
-      grid.appendChild(tile);
-    }
-    body.appendChild(grid);
-  });
+
+      body.appendChild(favGrid);
+      if (moreGrid.children.length > 0) {
+        body.appendChild(moreLabel);
+        body.appendChild(moreGrid);
+      }
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'apps-more-btn';
+      moreBtn.textContent = 'More from Google';
+      moreBtn.addEventListener('click', () => {
+        closeModal();
+        void navigateByGlobalMode('https://about.google/products/');
+      });
+      body.appendChild(moreBtn);
+    },
+    'dropdown'
+  );
 }
 
 function openFindBar(): void {
@@ -1209,7 +1286,7 @@ function openSettingsAboutModal(): void {
     verCard.className = 'list-card';
     verCard.innerHTML = `
       <div class="list-card-meta">
-        <div class="list-card-title">PRIME X CYBERCORE™ — Version ${escapeHtml(state.appVersion || latestUpdateStatus.currentVersion)}</div>
+        <div class="list-card-title">PRIME X CYBERCORE™ — v${escapeHtml(formatDisplayVersion(state.appVersion || latestUpdateStatus.currentVersion))}</div>
         <div class="list-card-sub">${escapeHtml(latestUpdateStatus.message || 'Chromium 144 • Multi-Tab & MV3 Extension Engine')}</div>
       </div>
     `;
@@ -1240,8 +1317,10 @@ function openGlobalChromeMenu(): void {
   const activeSlot = state.slots[state.selectedSlotId];
   const curZoomPct = Math.round((activeSlot?.zoomFactor || 1) * 100);
 
-  openModal('PRIME X CYBERCORE™', (body) => {
-    // 1. Zoom Deck (first control, just like Chrome)
+  void openModal(
+    'PRIME X CYBERCORE™',
+    (body) => {
+      // 1. Zoom Deck (first control, just like Chrome)
     const zoomDeck = document.createElement('div');
     zoomDeck.className = 'menu-deck-row';
     zoomDeck.innerHTML = `<span class="menu-deck-label">Zoom (Tab #${state.selectedSlotId})</span>`;
@@ -1407,15 +1486,17 @@ function openGlobalChromeMenu(): void {
       'settings',
       'Settings & About PRIME X CYBERCORE™',
       latestUpdateStatus.state === 'downloaded'
-        ? `Update Ready (v${latestUpdateStatus.availableVersion || ''})`
-        : `v${state.appVersion || latestUpdateStatus.currentVersion}`,
+        ? `Update Ready (v${formatDisplayVersion(latestUpdateStatus.availableVersion || '')})`
+        : `v${formatDisplayVersion(state.appVersion || latestUpdateStatus.currentVersion)}`,
       () => {
         openSettingsAboutModal();
       }
     );
 
     body.appendChild(list);
-  });
+    },
+    'dropdown'
+  );
 }
 
 function openTabChromeMenu(slotId: number): void {
@@ -2306,8 +2387,15 @@ function bindEvents(): void {
   });
 
   askGeminiBtn.addEventListener('click', () => {
+    toggleGeminiPanel();
+  });
+
+  geminiReloadBtn.addEventListener('click', () => void api.reloadGeminiPanel());
+  geminiExpandBtn.addEventListener('click', () => {
+    toggleGeminiPanel(false);
     void api.navigateSlot(state.selectedSlotId, 'https://gemini.google.com');
   });
+  geminiCloseBtn.addEventListener('click', () => toggleGeminiPanel(false));
 
   globalBackBtn.addEventListener('click', () => void api.goBack(state.selectedSlotId));
   globalForwardBtn.addEventListener('click', () => void api.goForward(state.selectedSlotId));
@@ -2488,6 +2576,7 @@ function bindEvents(): void {
       globalBackBtn.disabled = !slotState.canGoBack;
       globalForwardBtn.disabled = !slotState.canGoForward;
       globalReloadBtn.innerHTML = slotState.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
+      chromeLoadBar.classList.toggle('hidden', !slotState.isLoading);
       updateBookmarkStar();
       syncToolbarExtensionActions();
     }
@@ -2499,6 +2588,10 @@ function bindEvents(): void {
 
   api.onOpenCustomize(() => {
     openCustomizeModal();
+  });
+
+  api.onOpenGeminiPanel(() => {
+    toggleGeminiPanel(true);
   });
 
   api.onSlotSelected((slotId) => {

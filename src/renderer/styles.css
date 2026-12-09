@@ -275,6 +275,12 @@ html[data-theme='light'] .chrome-tab:hover {
   background: var(--bg-elevated);
 }
 
+.ask-gemini-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -665,9 +671,106 @@ html[data-theme='light'] .chrome-tab:hover {
   background: var(--success);
 }
 
+/* Animated Loading Bar, Side Panel & Smooth Chrome Dropdown Animations */
+@keyframes chromeProgressSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+@keyframes chromeTabSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes modalPopIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.chrome-tab-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(168, 199, 250, 0.25);
+  border-top-color: var(--accent);
+  animation: chromeTabSpin 0.72s linear infinite;
+  flex-shrink: 0;
+}
+
+.chrome-load-bar {
+  height: 2px;
+  width: 100%;
+  background: var(--border-color);
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chrome-load-bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: chromeProgressSlide 1.05s ease-in-out infinite;
+}
+
+.browser-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+.gemini-side-panel {
+  width: 400px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-color);
+}
+
+.gemini-panel-header {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-pane-header);
+  flex-shrink: 0;
+}
+
+.gemini-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gemini-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.gemini-panel-viewport {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--bg-pane-viewport);
+}
+
 /* Grid Viewport & Chrome Tab Panes */
 #grid-viewport {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 5px;
@@ -870,6 +973,13 @@ html[data-theme='light'] .chrome-tab:hover {
   padding: 20px;
 }
 
+.modal-backdrop.dropdown-right {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 78px 12px 14px;
+  background: rgba(2, 6, 23, 0.35);
+}
+
 .modal-dialog {
   width: min(680px, 94vw);
   max-height: 85vh;
@@ -880,6 +990,38 @@ html[data-theme='light'] .chrome-tab:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: modalPopIn 0.15s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.modal-dialog.chrome-dropdown-dialog {
+  width: 344px;
+  max-height: calc(100vh - 96px);
+  border-radius: 12px;
+}
+
+.apps-sec-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin: 2px 0;
+}
+
+.apps-more-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-elevated);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.apps-more-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .modal-header {

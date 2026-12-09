@@ -10,6 +10,7 @@ import {
   ProxyConfig,
   SearchEngineId,
   SessionMode,
+  SidePanelBoundsPayload,
   SlotBoundsPayload,
   ThemeMode,
   WorkspacePreset
@@ -104,16 +105,20 @@ function registerCoreIpcHandlers(): void {
     return buildSnapshot();
   });
 
-  ipcMain.handle('shortcuts:add', (_e, title: string, url: string) => {
-    const res = store.addNewTabShortcut(title, url);
+  ipcMain.handle('shortcuts:add', (_e, title: string, url: string, icon?: string) => {
+    const res = store.addNewTabShortcut(title, url, icon);
     gridManager.refreshOpenNewTabs();
     return res;
   });
 
-  ipcMain.handle('shortcuts:update', (_e, id: string, title: string, url: string) => {
-    const res = store.updateNewTabShortcut(id, title, url);
+  ipcMain.handle('shortcuts:update', (_e, id: string, title: string, url: string, icon?: string) => {
+    const res = store.updateNewTabShortcut(id, title, url, icon);
     gridManager.refreshOpenNewTabs();
     return res;
+  });
+
+  ipcMain.handle('gemini:reload', () => {
+    gridManager.reloadGeminiPanel();
   });
 
   ipcMain.handle('shortcuts:remove', (_e, id: string) => {
@@ -170,9 +175,12 @@ function registerCoreIpcHandlers(): void {
     return buildSnapshot();
   });
 
-  ipcMain.handle('grid:updateBounds', (_e, bounds: SlotBoundsPayload[], minToolbarY: number) => {
-    gridManager.updateBounds(bounds, minToolbarY);
-  });
+  ipcMain.handle(
+    'grid:updateBounds',
+    (_e, bounds: SlotBoundsPayload[], minToolbarY: number, geminiBounds?: SidePanelBoundsPayload | null) => {
+      gridManager.updateBounds(bounds, minToolbarY, geminiBounds);
+    }
+  );
 
   ipcMain.handle('grid:setZoomSlot', (_e, slotId: number | null) => {
     gridManager.setZoomedSlot(slotId);

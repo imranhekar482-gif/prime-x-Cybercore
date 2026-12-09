@@ -8,6 +8,7 @@ import {
   ProxyConfig,
   SearchEngineId,
   SessionMode,
+  SidePanelBoundsPayload,
   SlotBoundsPayload,
   SlotRuntimeState,
   WorkspacePreset
@@ -75,6 +76,9 @@ export class GridManager {
   private extensionBridges = new Map<Electron.Session, ElectronChromeExtensions>();
   private sessionExtensionsLoaded = new WeakMap<Electron.Session, Set<string>>();
   private cyberProtocolSessions = new WeakSet<Electron.Session>();
+  private geminiView: WebContentsView | null = null;
+  private geminiPartition: string | null = null;
+  private geminiBounds: SidePanelBoundsPayload | null = null;
   private auxWindows = new Set<BrowserWindow>();
 
   constructor(win: BrowserWindow, store: AppStore) {
@@ -127,12 +131,13 @@ export class GridManager {
               id?: string;
               title?: string;
               url?: string;
+              icon?: string;
             };
             let updated = this.store.getNewTabShortcuts();
             if (body.action === 'add' && body.url) {
-              updated = this.store.addNewTabShortcut(body.title || '', body.url);
+              updated = this.store.addNewTabShortcut(body.title || '', body.url, body.icon);
             } else if (body.action === 'update' && body.id) {
-              updated = this.store.updateNewTabShortcut(body.id, body.title || '', body.url || '');
+              updated = this.store.updateNewTabShortcut(body.id, body.title || '', body.url || '', body.icon);
             } else if (body.action === 'remove' && body.id) {
               updated = this.store.removeNewTabShortcut(body.id);
             }
@@ -147,6 +152,15 @@ export class GridManager {
           if (urlObj.pathname === '/open-customize' && request.method === 'POST') {
             if (!this.win.isDestroyed()) {
               this.win.webContents.send('ui:openCustomize');
+            }
+            return new Response('{"ok":true}', {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (urlObj.pathname === '/open-gemini' && request.method === 'POST') {
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:openGeminiPanel');
             }
             return new Response('{"ok":true}', {
               headers: { 'content-type': 'application/json; charset=utf-8' }
@@ -488,9 +502,16 @@ export class GridManager {
     }
   }
 
-  public updateBounds(boundsList: SlotBoundsPayload[], minToolbarY?: number): void {
+  public updateBounds(
+    boundsList: SlotBoundsPayload[],
+    minToolbarY?: number,
+    geminiBounds?: SidePanelBoundsPayload | null
+  ): void {
     if (typeof minToolbarY === 'number' && Number.isFinite(minToolbarY)) {
       this.minToolbarY = Math.round(minToolbarY);
+    }
+    if (geminiBounds !== undefined) {
+      this.geminiBounds = geminiBounds;
     }
 
     const toQueue: number[] = [];
@@ -521,26 +542,145 @@ export class GridManager {
     }
   }
 
+  private detachChildViewSafe(view: WebContentsView): void {
+    try {
+      view.setVisible(false);
+      view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+      if (!this.win.isDestroyed() && this.win.contentView.children.includes(view)) {
+        this.win.contentView.removeChildView(view);
+      }
+    } catch {
+      // Ignore already detached view
+    }
+  }
+
+  private attachChildViewSafe(view: WebContentsView): void {
+    try {
+      if (!this.win.isDestroyed() && !this.win.contentView.children.includes(view)) {
+        this.win.contentView.addChildView(view);
+      }
+    } catch {
+      // Ignore attach error
+    }
+  }
+
+  private ensureGeminiViewForActiveSession(): WebContentsView | null {
+    if (this.win.isDestroyed()) return null;
+    const activeSlotId = this.store.getState().selectedSlotId || 1;
+    const targetPartition = this.getPartitionName(activeSlotId);
+
+    if (this.geminiView && this.geminiPartition !== targetPartition) {
+      this.detachChildViewSafe(this.geminiView);
+      try {
+        if (!this.geminiView.webContents.isDestroyed()) {
+          this.geminiView.webContents.close();
+        }
+      } catch {
+        // Ignore
+      }
+      this.geminiView = null;
+      this.geminiPartition = null;
+    }
+
+    if (!this.geminiView) {
+      const view = new WebContentsView({
+        webPreferences: {
+          partition: targetPartition,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          backgroundThrottling: false
+        }
+      });
+      this.geminiView = view;
+      this.geminiPartition = targetPartition;
+
+      const wc = view.webContents;
+      wc.setWindowOpenHandler(({ url }) => {
+        if (/^https?:\/\//i.test(url)) {
+          return {
+            action: 'allow',
+            overrideBrowserWindowOptions: {
+              width: 540,
+              height: 700,
+              autoHideMenuBar: true,
+              title: 'Google Account — Ask Gemini',
+              webPreferences: {
+                partition: targetPartition,
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true
+              }
+            }
+          };
+        }
+        return { action: 'deny' };
+      });
+
+      this.attachChildViewSafe(view);
+      void wc.loadURL('https://gemini.google.com').catch(() => undefined);
+    }
+
+    return this.geminiView;
+  }
+
+  private syncGeminiView(): void {
+    if (this.win.isDestroyed()) return;
+    const gb = this.geminiBounds;
+    if (this.overlayActive || !gb || !gb.visible || gb.width < 40 || gb.height < 40) {
+      if (this.geminiView) {
+        this.detachChildViewSafe(this.geminiView);
+      }
+      return;
+    }
+
+    const view = this.ensureGeminiViewForActiveSession();
+    if (!view) return;
+    this.attachChildViewSafe(view);
+    const clampedY = Math.max(Math.round(gb.y), this.minToolbarY);
+    const heightLost = Math.max(0, clampedY - Math.round(gb.y));
+    const clampedH = Math.max(0, Math.round(gb.height) - heightLost);
+    if (clampedH < 40) {
+      this.detachChildViewSafe(view);
+      return;
+    }
+    view.setBounds({
+      x: Math.round(gb.x),
+      y: clampedY,
+      width: Math.round(gb.width),
+      height: clampedH
+    });
+    view.setVisible(true);
+  }
+
+  public reloadGeminiPanel(): void {
+    if (this.geminiView && !this.geminiView.webContents.isDestroyed()) {
+      this.geminiView.webContents.reload();
+    }
+  }
+
   private syncAllViewVisibilityAndBounds(): void {
     if (this.win.isDestroyed()) return;
+
+    this.syncGeminiView();
 
     for (const slot of this.slots.values()) {
       const view = slot.view;
       if (!view) continue;
 
       if (this.overlayActive || slot.state.isSleeping || slot.state.isHidden) {
-        view.setVisible(false);
+        this.detachChildViewSafe(view);
         continue;
       }
 
       if (this.zoomedSlotId !== null && slot.slotId !== this.zoomedSlotId) {
-        view.setVisible(false);
+        this.detachChildViewSafe(view);
         continue;
       }
 
       const b = slot.bounds;
       if (!b || !b.visible || b.width < 20 || b.height < 20) {
-        view.setVisible(false);
+        this.detachChildViewSafe(view);
         continue;
       }
 
@@ -550,10 +690,11 @@ export class GridManager {
       const clampedH = Math.max(0, Math.round(b.height) - heightLost);
 
       if (clampedH < 20) {
-        view.setVisible(false);
+        this.detachChildViewSafe(view);
         continue;
       }
 
+      this.attachChildViewSafe(view);
       view.setBounds({
         x: Math.round(b.x),
         y: clampedY,
@@ -1746,6 +1887,14 @@ export class GridManager {
       }
     }
     this.auxWindows.clear();
+    if (this.geminiView) {
+      try {
+        if (!this.geminiView.webContents.isDestroyed()) this.geminiView.webContents.close();
+      } catch {
+        // Ignore
+      }
+      this.geminiView = null;
+    }
     for (const slot of this.slots.values()) {
       if (slot.view) {
         try {

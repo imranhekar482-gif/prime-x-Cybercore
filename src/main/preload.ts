@@ -19,6 +19,7 @@ import {
   SecretFileEntry,
   SecretNoteEntry,
   SessionMode,
+  SidePanelBoundsPayload,
   SlotBoundsPayload,
   SlotRuntimeState,
   ThemeMode,
@@ -43,9 +44,10 @@ export interface GridApi {
   removeBookmark: (id: string) => Promise<BookmarkEntry[]>;
   createTab: (url?: string) => Promise<AppConfigSnapshot>;
   closeTab: (slotId: number) => Promise<AppConfigSnapshot>;
-  addNewTabShortcut: (title: string, url: string) => Promise<NewTabShortcut[]>;
-  updateNewTabShortcut: (id: string, title: string, url: string) => Promise<NewTabShortcut[]>;
+  addNewTabShortcut: (title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
+  updateNewTabShortcut: (id: string, title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
   removeNewTabShortcut: (id: string) => Promise<NewTabShortcut[]>;
+  reloadGeminiPanel: () => Promise<void>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
   setSessionMode: (mode: SessionMode) => Promise<AppConfigSnapshot>;
@@ -53,7 +55,11 @@ export interface GridApi {
   setOverlayActive: (active: boolean) => Promise<void>;
 
   setGridDimensions: (cols: number, rows: number) => Promise<AppConfigSnapshot>;
-  updateSlotBounds: (bounds: SlotBoundsPayload[], minToolbarY: number) => Promise<void>;
+  updateSlotBounds: (
+    bounds: SlotBoundsPayload[],
+    minToolbarY: number,
+    geminiBounds?: SidePanelBoundsPayload | null
+  ) => Promise<void>;
   setZoomSlot: (slotId: number | null) => Promise<void>;
   sleepNonSelected: (selectedSlotId: number) => Promise<void>;
   wakeVisible: (visibleSlotIds: number[]) => Promise<void>;
@@ -117,6 +123,7 @@ export interface GridApi {
   onUpdateStatus: (callback: (status: UpdateStatusPayload) => void) => () => void;
   onShortcutsUpdated: (callback: (shortcuts: NewTabShortcut[]) => void) => () => void;
   onOpenCustomize: (callback: () => void) => () => void;
+  onOpenGeminiPanel: (callback: () => void) => () => void;
 }
 
 const api: GridApi = {
@@ -136,9 +143,10 @@ const api: GridApi = {
   removeBookmark: (id) => ipcRenderer.invoke('bookmarks:remove', id),
   createTab: (url) => ipcRenderer.invoke('tabs:create', url),
   closeTab: (slotId) => ipcRenderer.invoke('tabs:close', slotId),
-  addNewTabShortcut: (title, url) => ipcRenderer.invoke('shortcuts:add', title, url),
-  updateNewTabShortcut: (id, title, url) => ipcRenderer.invoke('shortcuts:update', id, title, url),
+  addNewTabShortcut: (title, url, icon) => ipcRenderer.invoke('shortcuts:add', title, url, icon),
+  updateNewTabShortcut: (id, title, url, icon) => ipcRenderer.invoke('shortcuts:update', id, title, url, icon),
   removeNewTabShortcut: (id) => ipcRenderer.invoke('shortcuts:remove', id),
+  reloadGeminiPanel: () => ipcRenderer.invoke('gemini:reload'),
   setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
   setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
   setSessionMode: (mode) => ipcRenderer.invoke('ui:setSessionMode', mode),
@@ -146,8 +154,8 @@ const api: GridApi = {
   setOverlayActive: (active) => ipcRenderer.invoke('ui:setOverlayActive', active),
 
   setGridDimensions: (cols, rows) => ipcRenderer.invoke('grid:setDimensions', cols, rows),
-  updateSlotBounds: (bounds, minToolbarY) =>
-    ipcRenderer.invoke('grid:updateBounds', bounds, minToolbarY),
+  updateSlotBounds: (bounds, minToolbarY, geminiBounds) =>
+    ipcRenderer.invoke('grid:updateBounds', bounds, minToolbarY, geminiBounds),
   setZoomSlot: (slotId) => ipcRenderer.invoke('grid:setZoomSlot', slotId),
   sleepNonSelected: (selectedSlotId) => ipcRenderer.invoke('grid:sleepNonSelected', selectedSlotId),
   wakeVisible: (visibleSlotIds) => ipcRenderer.invoke('grid:wakeVisible', visibleSlotIds),
@@ -255,6 +263,12 @@ const api: GridApi = {
     const listener = () => callback();
     ipcRenderer.on('ui:openCustomize', listener);
     return () => ipcRenderer.removeListener('ui:openCustomize', listener);
+  },
+
+  onOpenGeminiPanel: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('ui:openGeminiPanel', listener);
+    return () => ipcRenderer.removeListener('ui:openGeminiPanel', listener);
   }
 };
 
