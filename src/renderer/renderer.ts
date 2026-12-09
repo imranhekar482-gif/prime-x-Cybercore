@@ -23,7 +23,7 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.5' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.6' };
 
 interface PaneDomRefs {
   frame: HTMLDivElement;

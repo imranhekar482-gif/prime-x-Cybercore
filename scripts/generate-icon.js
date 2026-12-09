@@ -46,14 +46,22 @@ function mixColor(c1, c2, t) {
   ];
 }
 
-// Signed distance to a rounded rectangle centered at (0,0) with half-extents (bx, by) and radius r
-function sdRoundedBox(px, py, bx, by, r) {
-  const qx = Math.abs(px) - bx + r;
-  const qy = Math.abs(py) - by + r;
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+// Signed distance to a regular pointy-top hexagon centered at (0,0) with circumradius r
+function sdHexagon(px, py, r) {
+  const kx = -0.866025404;
+  const ky = 0.5;
+  const kz = 0.577350269;
+  let ax = Math.abs(px);
+  let ay = Math.abs(py);
+  const dot = 2 * Math.min(kx * ax + ky * ay, 0);
+  ax -= dot * kx;
+  ay -= dot * ky;
+  ax -= Math.max(-kz * r, Math.min(kz * r, ax));
+  ay -= r;
+  return Math.hypot(ax, ay) * Math.sign(ay);
 }
 
-// Distance and normalized parameter t (0..1) along a line segment
+// Distance and normalized t (0..1) along a segment
 function segmentMetrics(px, py, x1, y1, x2, y2) {
   const vx = x2 - x1;
   const vy = y2 - y1;
@@ -67,39 +75,33 @@ function segmentMetrics(px, py, x1, y1, x2, y2) {
 }
 
 /**
- * Generates the PRIME X CYBERCORE™ browser icon:
- * - Sleek dark obsidian rounded-square badge with subtle luminous border
- * - Bold stylized crossed "X" emblem (Electric Cyan blade + Royal Violet/Indigo blade)
- * - Soft luminous core flare at the X intersection (matching the PRIME X brand family)
+ * Generates the PRIME X CYBERCORE™ brand icon:
+ * - Chamfered Hexagonal Cyber-Stealth Armor Shield (zero Chrome circle)
+ * - Dark carbon-obsidian interior with subtle cyber-matrix scanlines & HUD ring
+ * - Glowing Neon Cyan + Matrix Emerald + Prime Gold cyber-blade "X" emblem
  */
-function createCyberXIconPng(size) {
+function createPrimeCyberIconPng(size) {
   const width = size;
   const height = size;
   const raw = Buffer.alloc((width * 4 + 1) * height);
 
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
-  const halfBox = size * 0.43;
-  const cornerR = size * 0.19;
-  const borderWidth = Math.max(1.0, size * 0.028);
+  const hexR = size * 0.42;
+  const borderW = Math.max(1.2, size * 0.032);
+  const innerHexR = hexR - borderW * 2.1;
 
-  // Diagonal X geometry inside the rounded badge
-  const xSpan = size * 0.235;
-  const bladeHalfW = Math.max(1.1, size * 0.056);
+  // Aggressive cyber-blade X coordinates
+  const xSpan = size * 0.21;
+  const bladeHalf = Math.max(1.0, size * 0.048);
 
-  // Brand palette for PRIME X CYBERCORE™
-  const bgTop = [14, 19, 40];        // #0e1328
-  const bgBottom = [8, 11, 24];      // #080b18
-  const borderCol = [56, 189, 248];  // #38bdf8
-  const borderCol2 = [129, 140, 248];// #818cf8
-
-  // Blade 1 (top-left to bottom-right): Electric Cyan -> Sky Blue
-  const blade1Start = [34, 211, 238]; // #22d3ee
-  const blade1End = [59, 130, 246];   // #3b82f6
-
-  // Blade 2 (bottom-left to top-right): Royal Indigo -> Cyber Violet
-  const blade2Start = [129, 140, 248]; // #818cf8
-  const blade2End = [192, 132, 252];   // #c084fc
+  // Palette: Prime Cyber-Hacker (Obsidian + Matrix Emerald + Electric Cyan + Prime Gold core)
+  const bgTop = [8, 13, 24];
+  const bgBottom = [3, 6, 12];
+  const neonCyan = [34, 211, 238];     // #22d3ee
+  const neonEmerald = [16, 185, 129];  // #10b981
+  const primeGold = [251, 191, 36];    // #fbbf24
+  const whiteHot = [240, 253, 250];    // #f0fdfa
 
   for (let y = 0; y < height; y++) {
     const rowStart = y * (width * 4 + 1);
@@ -110,8 +112,9 @@ function createCyberXIconPng(size) {
       const dx = x - cx;
       const dy = y - cy;
 
-      const sd = sdRoundedBox(dx, dy, halfBox, halfBox, cornerR);
-      const outerAlpha = Math.max(0, Math.min(1, 0.75 - sd));
+      // Rotate coordinates 90 deg for pointy-top hexagon (sdHexagon flat-top -> swap dx,dy)
+      const sd = sdHexagon(dy, dx, hexR);
+      const outerAlpha = Math.max(0, Math.min(1, 0.85 - sd));
       if (outerAlpha <= 0) {
         raw[idx] = 0;
         raw[idx + 1] = 0;
@@ -120,60 +123,104 @@ function createCyberXIconPng(size) {
         continue;
       }
 
-      // Base dark obsidian gradient with soft ambient indigo/cyan center glow
-      const vNorm = (y / Math.max(1, height - 1));
+      const vNorm = y / Math.max(1, height - 1);
       let rgb = mixColor(bgTop, bgBottom, vNorm);
-      const centerDist = Math.hypot(dx, dy) / (size * 0.45);
-      if (centerDist < 1) {
-        const ambient = Math.pow(1 - centerDist, 2.2) * 0.35;
-        rgb = mixColor(rgb, [49, 46, 129], ambient);
+
+      // Subtle hacker scanline texture inside the dark carbon core
+      if (size >= 32 && (y % Math.max(2, Math.round(size / 42)) === 0)) {
+        rgb = mixColor(rgb, [16, 36, 48], 0.28);
       }
 
-      // Subtle luminous rim inside rounded square edge
-      const distFromEdge = -sd;
-      if (distFromEdge < borderWidth * 1.4) {
-        const rimAlpha = Math.max(0, 1 - distFromEdge / (borderWidth * 1.4)) * 0.45;
-        const rimMix = mixColor(borderCol, borderCol2, (dx / (halfBox * 2)) + 0.5);
-        rgb = mixColor(rgb, rimMix, rimAlpha);
+      // Inner ambient cyber radial glow
+      const cDist = Math.hypot(dx, dy) / (size * 0.45);
+      if (cDist < 1) {
+        const glow = Math.pow(1 - cDist, 2.0) * 0.34;
+        rgb = mixColor(rgb, [6, 78, 92], glow);
       }
 
-      // Stylized X blades with crisp flat-cut ends (horizontal top/bottom cutoff feel via clipped diagonal)
+      // Outer luminous hexagonal neon frame (Cyan -> Matrix Emerald gradient)
+      const edgeDist = -sd;
+      if (edgeDist < borderW) {
+        const tRim = (dx / (hexR * 2)) + 0.5;
+        const rimCol = mixColor(neonCyan, neonEmerald, tRim);
+        const rimIntensity = 0.72 + 0.28 * Math.sin((edgeDist / borderW) * Math.PI);
+        rgb = mixColor(rgb, rimCol, rimIntensity);
+      } else if (edgeDist < borderW * 2.2) {
+        const innerGlow = Math.pow(1 - (edgeDist - borderW) / (borderW * 1.2), 1.6) * 0.35;
+        rgb = mixColor(rgb, neonCyan, innerGlow);
+      }
+
+      // Thin secondary inner HUD circuit hex ring
+      const sdInner = Math.abs(sdHexagon(dy, dx, innerHexR));
+      const hudLineW = Math.max(0.65, size * 0.008);
+      if (sdInner < hudLineW) {
+        // Break HUD ring into tactical segments (skip near cardinal axes)
+        const angle = Math.atan2(dy, dx);
+        const segWave = Math.abs(Math.sin(angle * 3));
+        if (segWave > 0.22) {
+          rgb = mixColor(rgb, neonEmerald, 0.45 * (1 - sdInner / hudLineW));
+        }
+      }
+
+      // Precision cyber-HUD reticle ring behind the X
+      const ringDist = Math.abs(Math.hypot(dx, dy) - size * 0.26);
+      if (ringDist < Math.max(0.7, size * 0.009) && (Math.abs(dx) > size * 0.07 && Math.abs(dy) > size * 0.07)) {
+        rgb = mixColor(rgb, neonCyan, 0.42);
+      }
+
+      // Sharp chiseled cyber-blade X (tapers slightly toward razor tips)
       const m1 = segmentMetrics(dx, dy, -xSpan, -xSpan, xSpan, xSpan);
       const m2 = segmentMetrics(dx, dy, -xSpan, xSpan, xSpan, -xSpan);
 
-      // Soft neon aura behind the X
+      const taper1 = 1 - Math.pow(Math.abs(m1.t - 0.5) * 2, 3) * 0.42;
+      const taper2 = 1 - Math.pow(Math.abs(m2.t - 0.5) * 2, 3) * 0.42;
+      const w1 = bladeHalf * taper1;
+      const w2 = bladeHalf * taper2;
+
+      // Neon aura behind the X
       const minD = Math.min(m1.dist, m2.dist);
-      if (minD < bladeHalfW * 2.5) {
-        const aura = Math.pow(1 - minD / (bladeHalfW * 2.5), 2.0) * 0.3;
-        rgb = mixColor(rgb, [56, 189, 248], aura);
+      if (minD < bladeHalf * 2.6) {
+        const aura = Math.pow(1 - minD / (bladeHalf * 2.6), 2.1) * 0.42;
+        rgb = mixColor(rgb, neonCyan, aura);
       }
 
-      // Blade 1 (back slash)
-      const a1 = Math.max(0, Math.min(1, bladeHalfW + 0.65 - m1.dist));
+      // Slash 1 (top-left to bottom-right): Matrix Emerald -> Electric Cyan
+      const a1 = Math.max(0, Math.min(1, w1 + 0.65 - m1.dist));
       if (a1 > 0) {
-        const b1Color = mixColor(blade1Start, blade1End, m1.t);
-        rgb = mixColor(rgb, b1Color, a1);
+        const col1 = mixColor(neonEmerald, neonCyan, m1.t);
+        const ridge1 = Math.max(0, 1 - m1.dist / Math.max(0.5, w1)) * 0.35;
+        rgb = mixColor(rgb, mixColor(col1, whiteHot, ridge1), a1);
       }
 
-      // Subtle shadow where Blade 2 crosses over Blade 1
-      const crossShadow = Math.max(0, Math.min(1, bladeHalfW * 1.38 + 0.6 - m2.dist));
-      if (a1 > 0 && crossShadow > 0) {
-        rgb = mixColor(rgb, [6, 10, 24], crossShadow * 0.45);
+      // Dark cyber slash shadow where Slash 2 crosses Slash 1
+      const crossCut = Math.max(0, Math.min(1, w2 * 1.45 + 0.6 - m2.dist));
+      if (a1 > 0 && crossCut > 0) {
+        rgb = mixColor(rgb, [2, 6, 14], crossCut * 0.72);
       }
 
-      // Blade 2 (forward slash)
-      const a2 = Math.max(0, Math.min(1, bladeHalfW + 0.65 - m2.dist));
+      // Slash 2 (bottom-left to top-right): Electric Cyan -> Prime Gold-White tip
+      const a2 = Math.max(0, Math.min(1, w2 + 0.65 - m2.dist));
       if (a2 > 0) {
-        const b2Color = mixColor(blade2Start, blade2End, m2.t);
-        rgb = mixColor(rgb, b2Color, a2);
+        const col2 = m2.t < 0.5
+          ? mixColor(neonCyan, whiteHot, m2.t * 1.4)
+          : mixColor(whiteHot, primeGold, (m2.t - 0.5) * 1.5);
+        rgb = mixColor(rgb, col2, a2);
       }
 
-      // Bright core starburst flare at center intersection of the X
-      const coreDist = Math.hypot(dx, dy);
-      const flareR = size * 0.13;
-      if (coreDist < flareR) {
-        const flare = Math.pow(1 - coreDist / flareR, 2.2) * 0.85;
-        rgb = mixColor(rgb, [240, 249, 255], flare);
+      // Central Prime Diamond Core Flare
+      const coreDiamond = (Math.abs(dx) + Math.abs(dy)) / (size * 0.085);
+      if (coreDiamond < 1) {
+        rgb = mixColor(rgb, whiteHot, Math.pow(1 - coreDiamond, 1.5) * 0.92);
+      }
+
+      // 4 micro circuit nodes at X outer corners
+      const nodeR = Math.max(0.8, size * 0.017);
+      const nodeOff = xSpan * 1.14;
+      for (const [nx, ny] of [[-nodeOff, -nodeOff], [nodeOff, -nodeOff], [-nodeOff, nodeOff], [nodeOff, nodeOff]]) {
+        const nd = Math.hypot(dx - nx, dy - ny);
+        if (nd < nodeR) {
+          rgb = mixColor(rgb, nx * ny > 0 ? neonEmerald : primeGold, 1 - nd / nodeR);
+        }
       }
 
       raw[idx] = clampByte(rgb[0]);
@@ -230,11 +277,11 @@ function createIcoFromPngs(entries) {
 const buildDir = path.join(__dirname, '..', 'build');
 fs.mkdirSync(buildDir, { recursive: true });
 
-const png256 = createCyberXIconPng(256);
-const png64 = createCyberXIconPng(64);
-const png48 = createCyberXIconPng(48);
-const png32 = createCyberXIconPng(32);
-const png16 = createCyberXIconPng(16);
+const png256 = createPrimeCyberIconPng(256);
+const png64 = createPrimeCyberIconPng(64);
+const png48 = createPrimeCyberIconPng(48);
+const png32 = createPrimeCyberIconPng(32);
+const png16 = createPrimeCyberIconPng(16);
 
 fs.writeFileSync(path.join(buildDir, 'icon.png'), png256);
 const ico = createIcoFromPngs([
@@ -245,4 +292,4 @@ const ico = createIcoFromPngs([
   { size: 256, png: png256 }
 ]);
 fs.writeFileSync(path.join(buildDir, 'icon.ico'), ico);
-console.log('Generated PRIME X CYBERCORE icons in build/icon.png and build/icon.ico');
+console.log('Generated PRIME X CYBERCORE hex cyber-hacker icons in build/icon.png and build/icon.ico');

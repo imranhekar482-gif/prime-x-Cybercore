@@ -18,30 +18,37 @@
         <div class="brand">
           <span class="brand-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="url(#cyberBg)" stroke="url(#cyberRim)" stroke-width="1.1"/>
-              <path d="M6.8 6.8L17.2 17.2" stroke="url(#blade1)" stroke-width="2.7" stroke-linecap="round"/>
-              <path d="M17.2 6.8L6.8 17.2" stroke="url(#blade2)" stroke-width="2.7" stroke-linecap="round"/>
-              <circle cx="12" cy="12" r="2.2" fill="url(#coreFlare)"/>
+              <polygon points="12,1.2 21.35,6.6 21.35,17.4 12,22.8 2.65,17.4 2.65,6.6" fill="url(#cyberHexBg)" stroke="url(#cyberHexRim)" stroke-width="1.35" stroke-linejoin="round"/>
+              <polygon points="12,3.4 19.45,7.7 19.45,16.3 12,20.6 4.55,16.3 4.55,7.7" stroke="#10b981" stroke-opacity="0.35" stroke-width="0.65" stroke-dasharray="3.2 1.8"/>
+              <circle cx="12" cy="12" r="5.6" stroke="#22d3ee" stroke-opacity="0.38" stroke-width="0.7" stroke-dasharray="4.2 3.2"/>
+              <path d="M7.1 7.1L16.9 16.9" stroke="url(#bladeEmeraldCyan)" stroke-width="2.45" stroke-linecap="round"/>
+              <path d="M6.9 17.1L17.1 6.9" stroke="url(#bladeCyanGold)" stroke-width="2.45" stroke-linecap="round"/>
+              <circle cx="7.1" cy="7.1" r="0.9" fill="#10b981"/>
+              <circle cx="16.9" cy="16.9" r="0.9" fill="#22d3ee"/>
+              <circle cx="6.9" cy="17.1" r="0.9" fill="#f59e0b"/>
+              <circle cx="17.1" cy="6.9" r="0.9" fill="#fbbf24"/>
+              <circle cx="12" cy="12" r="2.2" fill="url(#coreEnergy)"/>
               <defs>
-                <linearGradient id="cyberBg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#11172f"/>
-                  <stop offset="1" stop-color="#070a16"/>
+                <linearGradient id="cyberHexBg" x1="2.65" y1="1.2" x2="21.35" y2="22.8" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#07131d"/>
+                  <stop offset="1" stop-color="#03070e"/>
                 </linearGradient>
-                <linearGradient id="cyberRim" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#22d3ee" stop-opacity="0.7"/>
-                  <stop offset="1" stop-color="#818cf8" stop-opacity="0.7"/>
-                </linearGradient>
-                <linearGradient id="blade1" x1="6.8" y1="6.8" x2="17.2" y2="17.2" gradientUnits="userSpaceOnUse">
+                <linearGradient id="cyberHexRim" x1="2.65" y1="1.2" x2="21.35" y2="22.8" gradientUnits="userSpaceOnUse">
                   <stop stop-color="#22d3ee"/>
-                  <stop offset="1" stop-color="#3b82f6"/>
+                  <stop offset="1" stop-color="#10b981"/>
                 </linearGradient>
-                <linearGradient id="blade2" x1="6.8" y1="17.2" x2="17.2" y2="6.8" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#818cf8"/>
-                  <stop offset="1" stop-color="#c084fc"/>
+                <linearGradient id="bladeEmeraldCyan" x1="7.1" y1="7.1" x2="16.9" y2="16.9" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#10b981"/>
+                  <stop offset="1" stop-color="#22d3ee"/>
                 </linearGradient>
-                <radialGradient id="coreFlare" cx="0.5" cy="0.5" r="0.5">
+                <linearGradient id="bladeCyanGold" x1="6.9" y1="17.1" x2="17.1" y2="6.9" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#38bdf8"/>
+                  <stop offset="0.52" stop-color="#f8fafc"/>
+                  <stop offset="1" stop-color="#fbbf24"/>
+                </linearGradient>
+                <radialGradient id="coreEnergy" cx="0.5" cy="0.5" r="0.5">
                   <stop stop-color="#ffffff" stop-opacity="0.95"/>
-                  <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+                  <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
                 </radialGradient>
               </defs>
             </svg>
