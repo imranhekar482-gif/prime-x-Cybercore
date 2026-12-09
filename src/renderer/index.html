@@ -18,38 +18,28 @@
         <div class="brand">
           <span class="brand-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <polygon points="12,1.2 21.35,6.6 21.35,17.4 12,22.8 2.65,17.4 2.65,6.6" fill="url(#cyberHexBg)" stroke="url(#cyberHexRim)" stroke-width="1.35" stroke-linejoin="round"/>
-              <polygon points="12,3.4 19.45,7.7 19.45,16.3 12,20.6 4.55,16.3 4.55,7.7" stroke="#10b981" stroke-opacity="0.35" stroke-width="0.65" stroke-dasharray="3.2 1.8"/>
-              <circle cx="12" cy="12" r="5.6" stroke="#22d3ee" stroke-opacity="0.38" stroke-width="0.7" stroke-dasharray="4.2 3.2"/>
-              <path d="M7.1 7.1L16.9 16.9" stroke="url(#bladeEmeraldCyan)" stroke-width="2.45" stroke-linecap="round"/>
-              <path d="M6.9 17.1L17.1 6.9" stroke="url(#bladeCyanGold)" stroke-width="2.45" stroke-linecap="round"/>
-              <circle cx="7.1" cy="7.1" r="0.9" fill="#10b981"/>
-              <circle cx="16.9" cy="16.9" r="0.9" fill="#22d3ee"/>
-              <circle cx="6.9" cy="17.1" r="0.9" fill="#f59e0b"/>
-              <circle cx="17.1" cy="6.9" r="0.9" fill="#fbbf24"/>
-              <circle cx="12" cy="12" r="2.2" fill="url(#coreEnergy)"/>
+              <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="url(#pxBg)" stroke="url(#pxRim)" stroke-width="1.1"/>
+              <path d="M10.4 13.6L6.6 17.5H9.2L11.7 14.9L10.4 13.6Z" fill="url(#pxTeal)"/>
+              <path d="M17.4 6.5H14.8L12.3 9.1L13.6 10.4L17.4 6.5Z" fill="url(#pxTeal)"/>
+              <path d="M6.5 6.5H9.3L14.2 11.7L12.9 13L6.5 6.5Z" fill="url(#pxSilver)"/>
+              <path d="M14.7 17.5H17.5L13.5 13.3L12.2 14.6L14.7 17.5Z" fill="url(#pxSilver)"/>
               <defs>
-                <linearGradient id="cyberHexBg" x1="2.65" y1="1.2" x2="21.35" y2="22.8" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#07131d"/>
-                  <stop offset="1" stop-color="#03070e"/>
+                <linearGradient id="pxBg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#1b222c"/>
+                  <stop offset="1" stop-color="#0d1117"/>
                 </linearGradient>
-                <linearGradient id="cyberHexRim" x1="2.65" y1="1.2" x2="21.35" y2="22.8" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#22d3ee"/>
-                  <stop offset="1" stop-color="#10b981"/>
+                <linearGradient id="pxRim" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#94a3b8" stop-opacity="0.7"/>
+                  <stop offset="1" stop-color="#334155" stop-opacity="0.5"/>
                 </linearGradient>
-                <linearGradient id="bladeEmeraldCyan" x1="7.1" y1="7.1" x2="16.9" y2="16.9" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#10b981"/>
-                  <stop offset="1" stop-color="#22d3ee"/>
+                <linearGradient id="pxSilver" x1="6.5" y1="6.5" x2="17.5" y2="17.5" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#f8fafc"/>
+                  <stop offset="1" stop-color="#94a3b8"/>
                 </linearGradient>
-                <linearGradient id="bladeCyanGold" x1="6.9" y1="17.1" x2="17.1" y2="6.9" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#38bdf8"/>
-                  <stop offset="0.52" stop-color="#f8fafc"/>
-                  <stop offset="1" stop-color="#fbbf24"/>
+                <linearGradient id="pxTeal" x1="6.6" y1="17.5" x2="17.4" y2="6.5" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#67e8f9"/>
+                  <stop offset="1" stop-color="#0891b2"/>
                 </linearGradient>
-                <radialGradient id="coreEnergy" cx="0.5" cy="0.5" r="0.5">
-                  <stop stop-color="#ffffff" stop-opacity="0.95"/>
-                  <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
-                </radialGradient>
               </defs>
             </svg>
           </span>
@@ -72,10 +62,16 @@
       </div>
 
       <div class="titlebar-right no-drag">
-        <button id="vault-quick-btn" class="icon-text-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)">🔒</button>
-        <button id="customize-quick-btn" class="icon-text-btn" title="Customize Appearance &amp; Themes">🎨</button>
-        <button id="theme-toggle-btn" class="icon-text-btn" title="Toggle Dark / Light Theme">
-          <span id="theme-icon">☀</span>
+        <button id="vault-quick-btn" class="icon-text-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)" aria-label="Secret Vault">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+        <button id="customize-quick-btn" class="icon-text-btn" title="Customize Appearance &amp; Themes" aria-label="Customize Appearance">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <button id="theme-toggle-btn" class="icon-text-btn" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <span id="theme-icon" class="svg-wrap">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </span>
         </button>
 
         <div class="win-controls">
@@ -90,10 +86,18 @@
     <section id="global-toolbar">
       <div class="omnibox-group">
         <div class="global-nav-btns">
-          <button id="global-back-btn" class="nav-round-btn" title="Back (Active Tab)">&#x2190;</button>
-          <button id="global-forward-btn" class="nav-round-btn" title="Forward (Active Tab)">&#x2192;</button>
-          <button id="global-reload-btn" class="nav-round-btn" title="Reload (Active Tab)">&#x21BB;</button>
-          <button id="global-home-btn" class="nav-round-btn" title="Home (Google)">&#x2302;</button>
+          <button id="global-back-btn" class="nav-round-btn" title="Back (Active Tab)" aria-label="Back">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+          </button>
+          <button id="global-forward-btn" class="nav-round-btn" title="Forward (Active Tab)" aria-label="Forward">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+          </button>
+          <button id="global-reload-btn" class="nav-round-btn" title="Reload (Active Tab)" aria-label="Reload">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+          <button id="global-home-btn" class="nav-round-btn" title="Home (Google)" aria-label="Home">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          </button>
         </div>
 
         <span id="selected-slot-pill" class="slot-focus-pill" title="Active tab">Tab #1</span>
@@ -107,7 +111,9 @@
             autocomplete="off"
             spellcheck="false"
           />
-          <button type="button" id="bookmark-star-btn" class="omnibox-star-btn" title="Bookmark this tab (Ctrl+D)">☆</button>
+          <button type="button" id="bookmark-star-btn" class="omnibox-star-btn" title="Bookmark this tab (Ctrl+D)" aria-label="Bookmark">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </button>
           <button type="submit" class="go-pill-btn">Go</button>
         </form>
 
@@ -123,14 +129,15 @@
 
       <div class="chrome-actions-group">
         <div id="toolbar-extension-actions-host"></div>
-        <button id="extensions-btn" class="chrome-icon-btn" title="Manage Extensions (chrome://extensions)">
-          🧩 <span id="ext-count-badge" class="mini-count">0</span>
+        <button id="extensions-btn" class="chrome-icon-btn" title="Manage Extensions (chrome://extensions)" aria-label="Manage Extensions">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+          <span id="ext-count-badge" class="mini-count">0</span>
         </button>
-        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Apps (9-dot launcher)">
-          <span class="apps-nine-dot" aria-hidden="true">⋮⋮⋮</span>
+        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Apps" aria-label="Google Apps">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
         </button>
-        <button id="global-menu-btn" class="chrome-dots-btn" title="Customize &amp; control PRIME X CYBERCORE™">
-          ⋮
+        <button id="global-menu-btn" class="chrome-dots-btn" title="Customize &amp; control PRIME X CYBERCORE™" aria-label="Browser Menu">
+          <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           <span id="menu-update-dot" class="menu-update-dot hidden"></span>
         </button>
       </div>
@@ -177,7 +184,9 @@
   <!-- Privacy PIN Lock Screen Overlay -->
   <div id="lock-screen" class="lock-screen hidden">
     <div class="lock-card">
-      <div class="lock-icon">🔒</div>
+      <div class="lock-icon" aria-hidden="true">
+        <svg class="ui-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
       <h2>PRIME X CYBERCORE™ Locked</h2>
       <p>Enter your secret PIN to reveal tabs and vault.</p>
       <form id="lock-form" class="lock-form">

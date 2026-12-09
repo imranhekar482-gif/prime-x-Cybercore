@@ -23,7 +23,7 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.6' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.7' };
 
 interface PaneDomRefs {
   frame: HTMLDivElement;
@@ -123,6 +123,78 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+type UiIconName =
+  | 'sun'
+  | 'moon'
+  | 'starOutline'
+  | 'starFilled'
+  | 'puzzle'
+  | 'maximize'
+  | 'minimize'
+  | 'lock'
+  | 'eye'
+  | 'eyeOff'
+  | 'search'
+  | 'globe'
+  | 'printer'
+  | 'camera'
+  | 'bookmark'
+  | 'clock'
+  | 'download'
+  | 'shield'
+  | 'palette'
+  | 'grid'
+  | 'users'
+  | 'terminal'
+  | 'trash'
+  | 'settings'
+  | 'key'
+  | 'folder'
+  | 'fileText'
+  | 'dotsVertical'
+  | 'arrowLeft'
+  | 'arrowRight'
+  | 'refresh'
+  | 'close';
+
+function uiIcon(name: UiIconName, size = 14): string {
+  const paths: Record<UiIconName, string> = {
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    starOutline: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    starFilled: '<polygon fill="currentColor" points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
+    maximize: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    minimize: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    printer: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+    grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+    folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
+    fileText: '<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    dotsVertical: '<circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/>',
+    arrowLeft: '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
+    arrowRight: '<path d="M5 12h14"/><path d="M12 5l7 7-7 7"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+    close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+  };
+  return `<svg class="ui-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+}
+
 function getVisibleSlotIds(): number[] {
   const count = state.cols * state.rows;
   return Array.from({ length: count }, (_, idx) => idx + 1);
@@ -130,8 +202,8 @@ function getVisibleSlotIds(): number[] {
 
 function applyTheme(theme: ThemeMode, accentColor?: string): void {
   document.documentElement.setAttribute('data-theme', theme);
-  themeIcon.textContent = theme === 'light' ? '🌙' : '☀';
-  themeToggleBtn.title = theme === 'light' ? 'Switch to Cyber Dark' : 'Switch to Chrome Light';
+  themeIcon.innerHTML = uiIcon(theme === 'light' ? 'moon' : 'sun', 14);
+  themeToggleBtn.title = theme === 'light' ? 'Switch to Obsidian Dark' : 'Switch to Chrome Light';
   const accent = accentColor || state?.accentColor;
   if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
     document.documentElement.style.setProperty('--accent', accent);
@@ -140,8 +212,8 @@ function applyTheme(theme: ThemeMode, accentColor?: string): void {
 
 function getSearchEngineMeta(engine: SearchEngineId): { label: string; badge: string } {
   if (engine === 'duckduckgo') return { label: 'DuckDuckGo', badge: 'D' };
-  if (engine === 'bing') return { label: 'Bing', badge: 'B' };
-  if (engine === 'brave') return { label: 'Brave Search', badge: '🦁' };
+  if (engine === 'bing') return { label: 'Bing', badge: 'b' };
+  if (engine === 'brave') return { label: 'Brave Search', badge: 'B' };
   return { label: 'Google', badge: 'G' };
 }
 
@@ -155,7 +227,7 @@ function renderBookmarksBar(): void {
     pill.type = 'button';
     pill.className = 'bookmark-pill';
     pill.title = bm.url;
-    pill.innerHTML = `<span>★</span><span>${escapeHtml(bm.title)}</span>`;
+    pill.innerHTML = `<span class="svg-wrap">${uiIcon('bookmark', 11)}</span><span>${escapeHtml(bm.title)}</span>`;
     pill.addEventListener('click', () => void navigateByGlobalMode(bm.url));
 
     const del = document.createElement('span');
@@ -178,7 +250,7 @@ function updateBookmarkStar(): void {
   if (!state) return;
   const currentUrl = (state.slots[state.selectedSlotId]?.url || '').trim();
   const isStarred = Boolean(currentUrl && state.bookmarks.some((b) => b.url === currentUrl));
-  bookmarkStarBtn.textContent = isStarred ? '★' : '☆';
+  bookmarkStarBtn.innerHTML = uiIcon(isStarred ? 'starFilled' : 'starOutline', 14);
   bookmarkStarBtn.classList.toggle('starred', isStarred);
 }
 
@@ -319,7 +391,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const backBtn = document.createElement('button');
   backBtn.type = 'button';
   backBtn.className = 'pane-btn';
-  backBtn.innerHTML = '&#x2190;';
+  backBtn.innerHTML = uiIcon('arrowLeft', 12);
   backBtn.title = 'Back';
   backBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -329,7 +401,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const forwardBtn = document.createElement('button');
   forwardBtn.type = 'button';
   forwardBtn.className = 'pane-btn';
-  forwardBtn.innerHTML = '&#x2192;';
+  forwardBtn.innerHTML = uiIcon('arrowRight', 12);
   forwardBtn.title = 'Forward';
   forwardBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -339,7 +411,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const reloadBtn = document.createElement('button');
   reloadBtn.type = 'button';
   reloadBtn.className = 'pane-btn';
-  reloadBtn.innerHTML = '&#x21BB;';
+  reloadBtn.innerHTML = uiIcon('refresh', 12);
   reloadBtn.title = 'Reload / Wake Tab';
   reloadBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -368,7 +440,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const extBtn = document.createElement('button');
   extBtn.type = 'button';
   extBtn.className = 'pane-btn';
-  extBtn.textContent = '🧩';
+  extBtn.innerHTML = uiIcon('puzzle', 12);
   extBtn.title = `Extensions for Tab #${slotId}`;
   extBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -378,7 +450,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const zoomBtn = document.createElement('button');
   zoomBtn.type = 'button';
   zoomBtn.className = 'pane-btn';
-  zoomBtn.textContent = '⛶';
+  zoomBtn.innerHTML = uiIcon('maximize', 12);
   zoomBtn.title = `Fullscreen / Restore Tab #${slotId}`;
   zoomBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -389,7 +461,7 @@ function createPaneElement(slotId: number): PaneDomRefs {
   const dotsBtn = document.createElement('button');
   dotsBtn.type = 'button';
   dotsBtn.className = 'pane-btn';
-  dotsBtn.textContent = '⋮';
+  dotsBtn.innerHTML = uiIcon('dotsVertical', 12);
   dotsBtn.title = `Tab #${slotId} Menu (History, Downloads, Extensions, Proxy, Clear Data)`;
   dotsBtn.addEventListener('click', () => {
     selectSlot(slotId);
@@ -430,9 +502,9 @@ function updatePaneDomFromState(slotId: number, slot: SlotRuntimeState): void {
 
   refs.backBtn.disabled = !slot.canGoBack;
   refs.forwardBtn.disabled = !slot.canGoForward;
-  refs.reloadBtn.innerHTML = slot.isLoading ? '&#x2715;' : '&#x21BB;';
+  refs.reloadBtn.innerHTML = slot.isLoading ? uiIcon('close', 12) : uiIcon('refresh', 12);
   refs.badge.classList.toggle('has-proxy', Boolean(slot.proxy?.enabled));
-  refs.zoomBtn.textContent = state.zoomedSlotId === slotId ? '⤡' : '⛶';
+  refs.zoomBtn.innerHTML = uiIcon(state.zoomedSlotId === slotId ? 'minimize' : 'maximize', 12);
   refs.zoomBtn.title =
     state.zoomedSlotId === slotId ? 'Restore Grid (Esc)' : `Fullscreen Tab #${slotId}`;
 
@@ -442,7 +514,7 @@ function updatePaneDomFromState(slotId: number, slot: SlotRuntimeState): void {
 
   if (slot.isHidden) {
     refs.placeholder.innerHTML = `
-      <div class="pane-placeholder-title">🔒 Tab #${slotId} Hidden</div>
+      <div class="pane-placeholder-title"><span class="inline-title-icon">${uiIcon('lock', 13)}</span> Tab #${slotId} Hidden</div>
       <div class="pane-placeholder-sub">Stealth mode active — login &amp; cookies preserved</div>
       <button class="primary-sm-btn reveal-inline-btn">Reveal Tab</button>
     `;
@@ -666,19 +738,19 @@ function openCustomizeModal(): void {
 
     const swatchGrid = document.createElement('div');
     swatchGrid.className = 'theme-swatch-grid';
-    const themes: Array<{ id: ThemeMode; label: string }> = [
-      { id: 'dark', label: '🌑 Cyber Dark' },
-      { id: 'light', label: '☀ Chrome Light' },
-      { id: 'midnight', label: '🌌 Midnight Indigo' },
-      { id: 'emerald', label: '💚 Emerald Matrix' },
-      { id: 'crimson', label: '🔥 Crimson Obsidian' }
+    const themes: Array<{ id: ThemeMode; label: string; bg: string; accent: string }> = [
+      { id: 'dark', label: 'Obsidian Dark', bg: '#0d1117', accent: '#38bdf8' },
+      { id: 'light', label: 'Chrome Light', bg: '#f1f3f4', accent: '#1a73e8' },
+      { id: 'midnight', label: 'Midnight Slate', bg: '#090b12', accent: '#818cf8' },
+      { id: 'emerald', label: 'Deep Forest', bg: '#07100d', accent: '#10b981' },
+      { id: 'crimson', label: 'Ember Noir', bg: '#12090c', accent: '#f43f5e' }
     ];
 
     for (const t of themes) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `theme-swatch-btn ${state.theme === t.id ? 'active' : ''}`;
-      btn.textContent = t.label;
+      btn.innerHTML = `<span class="theme-swatch-dot" style="background:linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%);"></span><span>${escapeHtml(t.label)}</span>`;
       btn.addEventListener('click', () => {
         state.theme = t.id;
         applyTheme(t.id, state.accentColor);
@@ -771,7 +843,7 @@ function openBookmarksModal(): void {
       card.className = 'list-card';
       card.innerHTML = `
         <div class="list-card-meta">
-          <div class="list-card-title">★ ${escapeHtml(bm.title)}</div>
+          <div class="list-card-title">${escapeHtml(bm.title)}</div>
           <div class="list-card-sub">${escapeHtml(bm.url)}</div>
         </div>
       `;
@@ -803,21 +875,21 @@ function openBookmarksModal(): void {
 async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'pin' = 'files'): Promise<void> {
   const [notes, files] = await Promise.all([api.getSecretNotes(), api.getSecretFiles()]);
 
-  openModal('🔒 Secret Vault & Stealth Privacy', (body) => {
+  openModal('Secret Vault & Stealth Privacy', (body) => {
     const tabBar = document.createElement('div');
     tabBar.className = 'modal-row';
-    const makeTab = (id: 'files' | 'notes' | 'hidden' | 'pin', label: string) => {
+    const makeTab = (id: 'files' | 'notes' | 'hidden' | 'pin', icon: UiIconName, label: string) => {
       const b = document.createElement('button');
       b.className = activeTab === id ? 'primary-sm-btn' : 'ghost-sm-btn';
-      b.textContent = label;
+      b.innerHTML = `${uiIcon(icon, 13)}<span>${escapeHtml(label)}</span>`;
       b.addEventListener('click', () => void openSecretVaultModal(id));
       return b;
     };
     tabBar.append(
-      makeTab('files', `📁 Secret Files (${files.length})`),
-      makeTab('notes', `📝 Secret Notes (${notes.length})`),
-      makeTab('hidden', '🙈 Hidden Tabs'),
-      makeTab('pin', state.hasPin ? '🔑 PIN (Active)' : '🔑 Set PIN')
+      makeTab('files', 'folder', `Secret Files (${files.length})`),
+      makeTab('notes', 'fileText', `Secret Notes (${notes.length})`),
+      makeTab('hidden', 'eyeOff', 'Hidden Tabs'),
+      makeTab('pin', 'key', state.hasPin ? 'PIN (Active)' : 'Set PIN')
     );
     body.appendChild(tabBar);
 
@@ -848,7 +920,7 @@ async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'p
           card.className = 'list-card';
           card.innerHTML = `
             <div class="list-card-meta">
-              <div class="list-card-title">🔐 ${escapeHtml(f.name)}</div>
+              <div class="list-card-title">${escapeHtml(f.name)}</div>
               <div class="list-card-sub">${formatBytes(f.size)} • ${new Date(f.addedAt).toLocaleString()}</div>
             </div>
           `;
@@ -902,7 +974,7 @@ async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'p
         card.className = 'list-card';
         card.innerHTML = `
           <div class="list-card-meta">
-            <div class="list-card-title">🗝 ${escapeHtml(n.title)}</div>
+            <div class="list-card-title">${escapeHtml(n.title)}</div>
             <div class="list-card-sub" style="white-space:pre-wrap;">${escapeHtml(n.content)}</div>
           </div>
         `;
@@ -924,7 +996,7 @@ async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'p
         card.className = 'list-card';
         card.innerHTML = `
           <div class="list-card-meta">
-            <div class="list-card-title">Tab #${id} ${slot?.isHidden ? '• 🔒 Hidden' : '• Visible'}</div>
+            <div class="list-card-title">Tab #${id} ${slot?.isHidden ? '• Hidden' : '• Visible'}</div>
             <div class="list-card-sub">${escapeHtml(slot?.url || 'https://www.google.com')}</div>
           </div>
         `;
@@ -974,7 +1046,7 @@ async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'p
       if (state.hasPin) {
         const lockNowBtn = document.createElement('button');
         lockNowBtn.className = 'primary-sm-btn';
-        lockNowBtn.textContent = '🔒 Lock Browser Now';
+        lockNowBtn.innerHTML = `${uiIcon('lock', 13)}<span>Lock Browser Now</span>`;
         lockNowBtn.addEventListener('click', () => {
           closeModal();
           void lockBrowserNow();
@@ -1091,7 +1163,7 @@ function openGlobalChromeMenu(): void {
     zoomResetBtn.textContent = '100%';
     const fullBtn = document.createElement('button');
     fullBtn.className = 'ghost-sm-btn';
-    fullBtn.textContent = state.zoomedSlotId === state.selectedSlotId ? '⤡' : '⛶';
+    fullBtn.innerHTML = uiIcon(state.zoomedSlotId === state.selectedSlotId ? 'minimize' : 'maximize', 13);
     fullBtn.title = 'Fullscreen Tab';
 
     const applyZoomDelta = async (nextFactor: number) => {
@@ -1136,27 +1208,27 @@ function openGlobalChromeMenu(): void {
     const list = document.createElement('div');
     list.className = 'chrome-menu-list';
 
-    const addItem = (label: string, hint: string, onClick: () => void) => {
+    const addItem = (icon: UiIconName, label: string, hint: string, onClick: () => void) => {
       const btn = document.createElement('button');
       btn.className = 'chrome-menu-item';
-      btn.innerHTML = `<span>${escapeHtml(label)}</span><span class="chrome-menu-hint">${escapeHtml(hint)}</span>`;
+      btn.innerHTML = `<span class="chrome-menu-left"><span class="chrome-menu-icon">${uiIcon(icon, 14)}</span><span>${escapeHtml(label)}</span></span><span class="chrome-menu-hint">${escapeHtml(hint)}</span>`;
       btn.addEventListener('click', onClick);
       list.appendChild(btn);
     };
 
-    addItem('🔍 Find in Page', 'Ctrl+F', () => {
+    addItem('search', 'Find in Page', 'Ctrl+F', () => {
       closeModal();
       openFindBar();
     });
-    addItem('🌐 Translate Active Page (বাংলা / Auto)', `Tab #${state.selectedSlotId}`, () => {
+    addItem('globe', 'Translate Active Page (বাংলা / Auto)', `Tab #${state.selectedSlotId}`, () => {
       closeModal();
       void api.translateSlot(state.selectedSlotId, 'bn');
     });
-    addItem('🖨 Print Page', 'Ctrl+P', () => {
+    addItem('printer', 'Print Page', 'Ctrl+P', () => {
       closeModal();
       void api.printSlot(state.selectedSlotId);
     });
-    addItem('📸 Capture Tab Screenshot (PNG)', `Save Tab #${state.selectedSlotId}`, async () => {
+    addItem('camera', 'Capture Tab Screenshot (PNG)', `Save Tab #${state.selectedSlotId}`, async () => {
       closeModal();
       const res = await api.captureSlotScreenshot(state.selectedSlotId);
       if (res.ok && res.path) showToast(`Saved screenshot: ${res.path}`);
@@ -1166,16 +1238,16 @@ function openGlobalChromeMenu(): void {
     sep0.className = 'chrome-menu-sep';
     list.appendChild(sep0);
 
-    addItem('🧩 Extensions (chrome://extensions)', `${state.extensions.length} installed`, () => {
+    addItem('puzzle', 'Extensions (chrome://extensions)', `${state.extensions.length} installed`, () => {
       void openManageExtensionsModal(state.selectedSlotId);
     });
-    addItem('⭐ Bookmarks Manager', `${state.bookmarks.length} saved (Ctrl+Shift+B)`, () => {
+    addItem('bookmark', 'Bookmarks Manager', `${state.bookmarks.length} saved (Ctrl+Shift+B)`, () => {
       openBookmarksModal();
     });
-    addItem('🕒 History', `Tab #${state.selectedSlotId} (Ctrl+H)`, () => {
+    addItem('clock', 'History', `Tab #${state.selectedSlotId} (Ctrl+H)`, () => {
       void openSlotHistoryModal(state.selectedSlotId);
     });
-    addItem('⬇ Downloads', `Tab #${state.selectedSlotId} (Ctrl+J)`, () => {
+    addItem('download', 'Downloads', `Tab #${state.selectedSlotId} (Ctrl+J)`, () => {
       void openSlotDownloadsModal(state.selectedSlotId);
     });
 
@@ -1183,11 +1255,12 @@ function openGlobalChromeMenu(): void {
     sep1.className = 'chrome-menu-sep';
     list.appendChild(sep1);
 
-    addItem('🔒 Secret Vault (Files, Notes & PIN)', 'Encrypted local vault', () => {
+    addItem('lock', 'Secret Vault (Files, Notes & PIN)', 'Encrypted local vault', () => {
       void openSecretVaultModal('files');
     });
     addItem(
-      activeSlot?.isHidden ? '👁 Reveal Active Tab' : '🙈 Hide Active Tab (Stealth)',
+      activeSlot?.isHidden ? 'eye' : 'eyeOff',
+      activeSlot?.isHidden ? 'Reveal Active Tab' : 'Hide Active Tab (Stealth)',
       `Tab #${state.selectedSlotId} (Ctrl+Shift+H)`,
       async () => {
         await api.setSlotHidden(state.selectedSlotId, !activeSlot?.isHidden);
@@ -1195,7 +1268,8 @@ function openGlobalChromeMenu(): void {
       }
     );
     addItem(
-      '🔐 Session Mode (Isolated vs Shared)',
+      'shield',
+      'Session Mode (Isolated vs Shared)',
       state.sessionMode === 'isolated' ? 'Isolated Per-Tab' : 'Shared Login',
       () => {
         void toggleSessionMode();
@@ -1207,29 +1281,30 @@ function openGlobalChromeMenu(): void {
     sep2.className = 'chrome-menu-sep';
     list.appendChild(sep2);
 
-    addItem('🎨 Customize Chrome (Themes & Accent)', state.theme, () => {
+    addItem('palette', 'Customize Browser (Themes & Accent)', state.theme, () => {
       openCustomizeModal();
     });
-    addItem('📐 Custom Tab Grid (1–15 Tabs)', `Current: ${state.cols}×${state.rows}`, () => {
+    addItem('grid', 'Custom Tab Grid (1–15 Tabs)', `Current: ${state.cols}×${state.rows}`, () => {
       openCustomGridModal();
     });
-    addItem('👥 Operators & Saved Workspaces', activeOp?.name || 'Operator 1', () => {
+    addItem('users', 'Operators & Saved Workspaces', activeOp?.name || 'Operator 1', () => {
       openWorkspacesModal();
     });
-    addItem('🛠 Developer Tools (Inspect Tab)', `F12 • Tab #${state.selectedSlotId}`, () => {
+    addItem('terminal', 'Developer Tools (Inspect Tab)', `F12 • Tab #${state.selectedSlotId}`, () => {
       closeModal();
       void api.toggleSlotDevTools(state.selectedSlotId);
     });
-    addItem('☾ Sleep Other Tabs / ☀ Wake All', `RAM Optimizer`, async () => {
+    addItem('moon', 'Sleep Other Tabs / Wake All', 'RAM Optimizer', async () => {
       await api.sleepNonSelected(state.selectedSlotId);
       showToast(`Slept other tabs (Tab #${state.selectedSlotId} active)`);
       closeModal();
     });
-    addItem('🌐 Real Chrome Multi-Profile Launcher', 'External fallback', () => {
+    addItem('globe', 'Real Chrome Multi-Profile Launcher', 'External fallback', () => {
       openChromeModeModal();
     });
     addItem(
-      '⚙ Settings & About PRIME X CYBERCORE™',
+      'settings',
+      'Settings & About PRIME X CYBERCORE™',
       latestUpdateStatus.state === 'downloaded'
         ? `Update Ready (v${latestUpdateStatus.availableVersion || ''})`
         : `v${state.appVersion || latestUpdateStatus.currentVersion}`,
@@ -1248,25 +1323,25 @@ function openTabChromeMenu(slotId: number): void {
     const list = document.createElement('div');
     list.className = 'chrome-menu-list';
 
-    const addItem = (label: string, hint: string, onClick: () => void, danger = false) => {
+    const addItem = (icon: UiIconName, label: string, hint: string, onClick: () => void, danger = false) => {
       const btn = document.createElement('button');
       btn.className = 'chrome-menu-item';
       if (danger) {
         btn.style.borderColor = 'rgba(248,113,113,0.45)';
         btn.style.color = 'var(--danger)';
       }
-      btn.innerHTML = `<span>${escapeHtml(label)}</span><span class="chrome-menu-hint">${escapeHtml(hint)}</span>`;
+      btn.innerHTML = `<span class="chrome-menu-left"><span class="chrome-menu-icon">${uiIcon(icon, 14)}</span><span>${escapeHtml(label)}</span></span><span class="chrome-menu-hint">${escapeHtml(hint)}</span>`;
       btn.addEventListener('click', onClick);
       list.appendChild(btn);
     };
 
-    addItem('🕒 History', `${slot?.historyCount ?? 0} pages (Tab #${slotId} only)`, () => {
+    addItem('clock', 'History', `${slot?.historyCount ?? 0} pages (Tab #${slotId} only)`, () => {
       void openSlotHistoryModal(slotId);
     });
-    addItem('⬇ Downloads', `Tab #${slotId} downloads`, () => {
+    addItem('download', 'Downloads', `Tab #${slotId} downloads`, () => {
       void openSlotDownloadsModal(slotId);
     });
-    addItem('🧩 Extensions → Manage Extensions', `Load Unpacked / Run Bot`, () => {
+    addItem('puzzle', 'Extensions → Manage Extensions', `Load Unpacked / Run Bot`, () => {
       void openManageExtensionsModal(slotId);
     });
 
@@ -1275,29 +1350,32 @@ function openTabChromeMenu(slotId: number): void {
     list.appendChild(sep);
 
     addItem(
-      '🛡 Proxy Settings',
+      'shield',
+      'Proxy Settings',
       slot?.proxy?.enabled ? `${slot.proxy.protocol}://${slot.proxy.host}:${slot.proxy.port}` : 'Direct',
       () => openSlotProxyModal(slotId)
     );
     addItem(
-      state.zoomedSlotId === slotId ? '⤡ Restore to Grid' : '⛶ Fullscreen This Tab',
+      state.zoomedSlotId === slotId ? 'minimize' : 'maximize',
+      state.zoomedSlotId === slotId ? 'Restore to Grid' : 'Fullscreen This Tab',
       'Other tabs keep running',
       () => {
         closeModal();
         void toggleZoom(state.zoomedSlotId === slotId ? null : slotId);
       }
     );
-    addItem(slot?.isHidden ? '👁 Reveal Tab' : '🙈 Hide Tab (Stealth)', 'Preserve cookies & login', () => {
+    addItem(slot?.isHidden ? 'eye' : 'eyeOff', slot?.isHidden ? 'Reveal Tab' : 'Hide Tab (Stealth)', 'Preserve cookies & login', () => {
       void api.setSlotHidden(slotId, !slot?.isHidden);
       closeModal();
     });
-    addItem(slot?.isSleeping ? '☀ Wake Tab' : '☾ Sleep Tab', 'Free RAM, keep cookies', () => {
+    addItem(slot?.isSleeping ? 'sun' : 'moon', slot?.isSleeping ? 'Wake Tab' : 'Sleep Tab', 'Free RAM, keep cookies', () => {
       if (slot?.isSleeping) void api.wakeSlot(slotId);
       else void api.sleepSlot(slotId);
       closeModal();
     });
     addItem(
-      '🧹 Clear Tab Cookies, Cache & History',
+      'trash',
+      'Clear Tab Cookies, Cache & History',
       `Wipe persist:slot-${slotId}`,
       async () => {
         await api.clearSlotData(slotId);
