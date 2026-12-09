@@ -5,8 +5,10 @@ import type {
   HistoryEntry,
   ProxyConfig,
   ProxyProtocol,
+  SearchEngineId,
   SlotBoundsPayload,
   SlotRuntimeState,
+  ThemeMode,
   UpdateStatusPayload
 } from '../shared/types';
 
@@ -21,7 +23,7 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.3' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.5' };
 
 interface PaneDomRefs {
   frame: HTMLDivElement;
@@ -41,21 +43,28 @@ const paneRefs = new Map<number, PaneDomRefs>();
 
 // Top shell elements
 const gridSummaryBadge = document.getElementById('grid-summary-badge') as HTMLButtonElement;
-const updateActionBtn = document.getElementById('update-action-btn') as HTMLButtonElement;
-const updateBtnLabel = document.getElementById('update-btn-label') as HTMLSpanElement;
+const vaultQuickBtn = document.getElementById('vault-quick-btn') as HTMLButtonElement;
+const customizeQuickBtn = document.getElementById('customize-quick-btn') as HTMLButtonElement;
 const themeToggleBtn = document.getElementById('theme-toggle-btn') as HTMLButtonElement;
 const themeIcon = document.getElementById('theme-icon') as HTMLSpanElement;
 const winMinBtn = document.getElementById('win-min-btn') as HTMLButtonElement;
 const winMaxBtn = document.getElementById('win-max-btn') as HTMLButtonElement;
 const winCloseBtn = document.getElementById('win-close-btn') as HTMLButtonElement;
 
+const globalBackBtn = document.getElementById('global-back-btn') as HTMLButtonElement;
+const globalForwardBtn = document.getElementById('global-forward-btn') as HTMLButtonElement;
+const globalReloadBtn = document.getElementById('global-reload-btn') as HTMLButtonElement;
+const globalHomeBtn = document.getElementById('global-home-btn') as HTMLButtonElement;
 const selectedSlotPill = document.getElementById('selected-slot-pill') as HTMLSpanElement;
 const globalUrlForm = document.getElementById('global-url-form') as HTMLFormElement;
+const searchEngineBadge = document.getElementById('search-engine-badge') as HTMLButtonElement;
 const globalUrlInput = document.getElementById('global-url-input') as HTMLInputElement;
+const bookmarkStarBtn = document.getElementById('bookmark-star-btn') as HTMLButtonElement;
 const modeSelectedBtn = document.getElementById('mode-selected-btn') as HTMLButtonElement;
 const modeAllBtn = document.getElementById('mode-all-btn') as HTMLButtonElement;
 
-const toolbarExtensionActions = document.getElementById('toolbar-extension-actions') as HTMLElement & {
+const toolbarExtensionActionsHost = document.getElementById('toolbar-extension-actions-host') as HTMLDivElement;
+let toolbarExtensionActions = document.getElementById('toolbar-extension-actions') as HTMLElement & {
   partition?: string | null;
   tab?: number | null;
 };
@@ -63,6 +72,20 @@ const googleAppsBtn = document.getElementById('google-apps-btn') as HTMLButtonEl
 const extensionsBtn = document.getElementById('extensions-btn') as HTMLButtonElement;
 const extCountBadge = document.getElementById('ext-count-badge') as HTMLSpanElement;
 const globalMenuBtn = document.getElementById('global-menu-btn') as HTMLButtonElement;
+const menuUpdateDot = document.getElementById('menu-update-dot') as HTMLSpanElement;
+
+const bookmarksBar = document.getElementById('bookmarks-bar') as HTMLElement;
+const findBar = document.getElementById('find-bar') as HTMLDivElement;
+const findInput = document.getElementById('find-input') as HTMLInputElement;
+const findCount = document.getElementById('find-count') as HTMLSpanElement;
+const findPrevBtn = document.getElementById('find-prev-btn') as HTMLButtonElement;
+const findNextBtn = document.getElementById('find-next-btn') as HTMLButtonElement;
+const findCloseBtn = document.getElementById('find-close-btn') as HTMLButtonElement;
+
+const lockScreen = document.getElementById('lock-screen') as HTMLDivElement;
+const lockForm = document.getElementById('lock-form') as HTMLFormElement;
+const lockPinInput = document.getElementById('lock-pin-input') as HTMLInputElement;
+const lockError = document.getElementById('lock-error') as HTMLDivElement;
 
 const zoomBanner = document.getElementById('zoom-banner') as HTMLDivElement;
 const zoomBannerText = document.getElementById('zoom-banner-text') as HTMLSpanElement;
@@ -105,21 +128,86 @@ function getVisibleSlotIds(): number[] {
   return Array.from({ length: count }, (_, idx) => idx + 1);
 }
 
-function applyTheme(theme: 'dark' | 'light'): void {
+function applyTheme(theme: ThemeMode, accentColor?: string): void {
   document.documentElement.setAttribute('data-theme', theme);
-  themeIcon.textContent = theme === 'dark' ? '☀' : '🌙';
-  themeToggleBtn.title = theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme';
+  themeIcon.textContent = theme === 'light' ? '🌙' : '☀';
+  themeToggleBtn.title = theme === 'light' ? 'Switch to Cyber Dark' : 'Switch to Chrome Light';
+  const accent = accentColor || state?.accentColor;
+  if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
+    document.documentElement.style.setProperty('--accent', accent);
+  }
+}
+
+function getSearchEngineMeta(engine: SearchEngineId): { label: string; badge: string } {
+  if (engine === 'duckduckgo') return { label: 'DuckDuckGo', badge: 'D' };
+  if (engine === 'bing') return { label: 'Bing', badge: 'B' };
+  if (engine === 'brave') return { label: 'Brave Search', badge: '🦁' };
+  return { label: 'Google', badge: 'G' };
+}
+
+function renderBookmarksBar(): void {
+  if (!state) return;
+  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false);
+  bookmarksBar.innerHTML = '';
+
+  for (const bm of state.bookmarks || []) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'bookmark-pill';
+    pill.title = bm.url;
+    pill.innerHTML = `<span>★</span><span>${escapeHtml(bm.title)}</span>`;
+    pill.addEventListener('click', () => void navigateByGlobalMode(bm.url));
+
+    const del = document.createElement('span');
+    del.className = 'bookmark-del';
+    del.textContent = '×';
+    del.title = 'Remove bookmark';
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      state.bookmarks = await api.removeBookmark(bm.id);
+      renderBookmarksBar();
+      updateBookmarkStar();
+      scheduleBoundsSync();
+    });
+    pill.appendChild(del);
+    bookmarksBar.appendChild(pill);
+  }
+}
+
+function updateBookmarkStar(): void {
+  if (!state) return;
+  const currentUrl = (state.slots[state.selectedSlotId]?.url || '').trim();
+  const isStarred = Boolean(currentUrl && state.bookmarks.some((b) => b.url === currentUrl));
+  bookmarkStarBtn.textContent = isStarred ? '★' : '☆';
+  bookmarkStarBtn.classList.toggle('starred', isStarred);
 }
 
 function syncToolbarExtensionActions(): void {
-  if (!toolbarExtensionActions || !state) return;
+  if (!toolbarExtensionActionsHost || !state) return;
   const targetPartition =
     state.sessionMode === 'isolated'
       ? `persist:slot-${state.selectedSlotId}`
       : 'persist:cybercore-shared';
-  if (toolbarExtensionActions.getAttribute('partition') !== targetPartition) {
-    toolbarExtensionActions.setAttribute('partition', targetPartition);
+
+  const currentPartition = toolbarExtensionActions?.getAttribute('partition');
+  if (!toolbarExtensionActions || currentPartition !== targetPartition) {
+    toolbarExtensionActionsHost.innerHTML = '';
+    const el = document.createElement('browser-action-list') as HTMLElement & {
+      partition?: string | null;
+      tab?: number | null;
+    };
+    el.id = 'toolbar-extension-actions';
+    el.setAttribute('alignment', 'bottom left');
+    el.setAttribute('partition', targetPartition);
+    const wcId = state.slots[state.selectedSlotId]?.webContentsId;
+    if (typeof wcId === 'number' && wcId > 0) {
+      el.setAttribute('tab', String(wcId));
+    }
+    toolbarExtensionActionsHost.appendChild(el);
+    toolbarExtensionActions = el;
+    return;
   }
+
   const wcId = state.slots[state.selectedSlotId]?.webContentsId;
   if (typeof wcId === 'number' && wcId > 0) {
     if (toolbarExtensionActions.getAttribute('tab') !== String(wcId)) {
@@ -159,6 +247,17 @@ function updateGlobalHeaderUI(): void {
   if (selectedSlot && document.activeElement !== globalUrlInput) {
     globalUrlInput.value = selectedSlot.url || '';
   }
+  globalBackBtn.disabled = !selectedSlot?.canGoBack;
+  globalForwardBtn.disabled = !selectedSlot?.canGoForward;
+  globalReloadBtn.innerHTML = selectedSlot?.isLoading ? '&#x2715;' : '&#x21BB;';
+
+  const seMeta = getSearchEngineMeta(state.searchEngine || 'google');
+  searchEngineBadge.textContent = seMeta.badge;
+  searchEngineBadge.title = `Search Engine: ${seMeta.label} (Click to switch)`;
+  globalUrlInput.placeholder = `Search ${seMeta.label} or type a URL...`;
+
+  updateBookmarkStar();
+  renderBookmarksBar();
 
   if (state.zoomedSlotId !== null) {
     zoomBanner.classList.remove('hidden');
@@ -186,6 +285,10 @@ function selectSlot(slotId: number, notifyMain = true): void {
   if (slot && document.activeElement !== globalUrlInput) {
     globalUrlInput.value = slot.url || '';
   }
+  globalBackBtn.disabled = !slot?.canGoBack;
+  globalForwardBtn.disabled = !slot?.canGoForward;
+  globalReloadBtn.innerHTML = slot?.isLoading ? '&#x2715;' : '&#x21BB;';
+  updateBookmarkStar();
   syncToolbarExtensionActions();
 }
 
@@ -337,7 +440,16 @@ function updatePaneDomFromState(slotId: number, slot: SlotRuntimeState): void {
     refs.urlInput.value = slot.url || '';
   }
 
-  if (slot.isSleeping) {
+  if (slot.isHidden) {
+    refs.placeholder.innerHTML = `
+      <div class="pane-placeholder-title">🔒 Tab #${slotId} Hidden</div>
+      <div class="pane-placeholder-sub">Stealth mode active — login &amp; cookies preserved</div>
+      <button class="primary-sm-btn reveal-inline-btn">Reveal Tab</button>
+    `;
+    refs.placeholder.querySelector('.reveal-inline-btn')?.addEventListener('click', () => {
+      void api.setSlotHidden(slotId, false);
+    });
+  } else if (slot.isSleeping) {
     refs.placeholder.innerHTML = `
       <div class="pane-placeholder-title">Tab #${slotId} Sleeping</div>
       <div class="pane-placeholder-sub">Cookies &amp; login preserved (${escapeHtml(slot.url)})</div>
@@ -504,31 +616,523 @@ function closeModal(): void {
 }
 
 function openGoogleAppsModal(): void {
-  openModal('Google Quick Apps', (body) => {
+  openModal('Google Apps', (body) => {
     const info = document.createElement('div');
     info.className = 'info-banner';
-    info.textContent = `Opens in ${state.addressMode === 'all' ? 'All Open Tabs' : `Tab #${state.selectedSlotId}`} with isolated Google session.`;
+    info.textContent = `Opens in ${state.addressMode === 'all' ? 'All Open Tabs' : `Tab #${state.selectedSlotId}`} (${state.sessionMode === 'isolated' ? 'Isolated' : 'Shared'}).`;
     body.appendChild(info);
 
-    const list = document.createElement('div');
-    list.className = 'chrome-menu-list';
+    const grid = document.createElement('div');
+    grid.className = 'google-apps-grid';
     for (const link of state.quickLinks) {
-      const item = document.createElement('button');
-      item.className = 'chrome-menu-item';
-      item.innerHTML = `<span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${escapeHtml(link.color)};margin-right:8px;"></span>${escapeHtml(link.label)}</span><span class="chrome-menu-hint">${escapeHtml(link.url)}</span>`;
-      item.addEventListener('click', () => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'google-app-tile';
+      tile.innerHTML = `
+        <span class="google-app-badge" style="background:${escapeHtml(link.color)};">${escapeHtml(link.label.charAt(0))}</span>
+        <span>${escapeHtml(link.label)}</span>
+      `;
+      tile.addEventListener('click', () => {
         closeModal();
         void navigateByGlobalMode(link.url);
       });
-      list.appendChild(item);
+      grid.appendChild(tile);
     }
-    body.appendChild(list);
+    body.appendChild(grid);
+  });
+}
+
+function openFindBar(): void {
+  findBar.classList.remove('hidden');
+  findInput.focus();
+  findInput.select();
+  if (findInput.value.trim()) {
+    void api.findInSlot(state.selectedSlotId, findInput.value, true, false);
+  }
+}
+
+function closeFindBar(): void {
+  findBar.classList.add('hidden');
+  findCount.textContent = '0/0';
+  void api.stopFindInSlot(state.selectedSlotId);
+}
+
+function openCustomizeModal(): void {
+  openModal('Customize PRIME X CYBERCORE™', (body) => {
+    const label1 = document.createElement('div');
+    label1.className = 'list-card-title';
+    label1.textContent = 'Browser Theme';
+    body.appendChild(label1);
+
+    const swatchGrid = document.createElement('div');
+    swatchGrid.className = 'theme-swatch-grid';
+    const themes: Array<{ id: ThemeMode; label: string }> = [
+      { id: 'dark', label: '🌑 Cyber Dark' },
+      { id: 'light', label: '☀ Chrome Light' },
+      { id: 'midnight', label: '🌌 Midnight Indigo' },
+      { id: 'emerald', label: '💚 Emerald Matrix' },
+      { id: 'crimson', label: '🔥 Crimson Obsidian' }
+    ];
+
+    for (const t of themes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `theme-swatch-btn ${state.theme === t.id ? 'active' : ''}`;
+      btn.textContent = t.label;
+      btn.addEventListener('click', () => {
+        state.theme = t.id;
+        applyTheme(t.id, state.accentColor);
+        void api.setTheme(t.id);
+        openCustomizeModal();
+      });
+      swatchGrid.appendChild(btn);
+    }
+    body.appendChild(swatchGrid);
+
+    const accentRow = document.createElement('div');
+    accentRow.className = 'menu-deck-row';
+    accentRow.innerHTML = `<span class="menu-deck-label">Custom Accent Color</span>`;
+    const accentRight = document.createElement('div');
+    accentRight.className = 'menu-deck-btns';
+
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.value = state.accentColor || '#38bdf8';
+    colorInput.addEventListener('input', () => {
+      state.accentColor = colorInput.value;
+      applyTheme(state.theme, state.accentColor);
+      void api.setAccentColor(state.accentColor);
+    });
+
+    const resetAccentBtn = document.createElement('button');
+    resetAccentBtn.className = 'ghost-sm-btn';
+    resetAccentBtn.textContent = 'Reset';
+    resetAccentBtn.addEventListener('click', () => {
+      state.accentColor = '#38bdf8';
+      colorInput.value = '#38bdf8';
+      applyTheme(state.theme, '#38bdf8');
+      void api.setAccentColor('#38bdf8');
+    });
+
+    accentRight.append(colorInput, resetAccentBtn);
+    accentRow.appendChild(accentRight);
+    body.appendChild(accentRow);
+
+    const bmRow = document.createElement('div');
+    bmRow.className = 'menu-deck-row';
+    bmRow.innerHTML = `<span class="menu-deck-label">Show Bookmarks Bar (Ctrl+Shift+B)</span>`;
+    const bmBtn = document.createElement('button');
+    bmBtn.className = 'primary-sm-btn';
+    bmBtn.textContent = state.showBookmarksBar ? 'Visible' : 'Hidden';
+    bmBtn.addEventListener('click', () => {
+      state.showBookmarksBar = !state.showBookmarksBar;
+      void api.setShowBookmarksBar(state.showBookmarksBar);
+      renderBookmarksBar();
+      scheduleBoundsSync();
+      openCustomizeModal();
+    });
+    bmRow.appendChild(bmBtn);
+    body.appendChild(bmRow);
+  });
+}
+
+function openBookmarksModal(): void {
+  openModal('Bookmarks Manager', (body) => {
+    const currentSlot = state.slots[state.selectedSlotId];
+    const addRow = document.createElement('div');
+    addRow.className = 'modal-row';
+    const titleIn = document.createElement('input');
+    titleIn.className = 'modal-input';
+    titleIn.style.flex = '1';
+    titleIn.placeholder = 'Bookmark title';
+    titleIn.value = currentSlot?.title || '';
+
+    const urlIn = document.createElement('input');
+    urlIn.className = 'modal-input';
+    urlIn.style.flex = '1.5';
+    urlIn.placeholder = 'https://...';
+    urlIn.value = currentSlot?.url || 'https://www.google.com';
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'primary-sm-btn';
+    addBtn.textContent = '+ Save';
+    addBtn.addEventListener('click', async () => {
+      state.bookmarks = await api.addBookmark(titleIn.value || urlIn.value, urlIn.value);
+      renderBookmarksBar();
+      updateBookmarkStar();
+      openBookmarksModal();
+    });
+
+    addRow.append(titleIn, urlIn, addBtn);
+    body.appendChild(addRow);
+
+    for (const bm of state.bookmarks) {
+      const card = document.createElement('div');
+      card.className = 'list-card';
+      card.innerHTML = `
+        <div class="list-card-meta">
+          <div class="list-card-title">★ ${escapeHtml(bm.title)}</div>
+          <div class="list-card-sub">${escapeHtml(bm.url)}</div>
+        </div>
+      `;
+      const btns = document.createElement('div');
+      btns.className = 'modal-row';
+      const openBtn = document.createElement('button');
+      openBtn.className = 'primary-sm-btn';
+      openBtn.textContent = 'Open';
+      openBtn.addEventListener('click', () => {
+        closeModal();
+        void navigateByGlobalMode(bm.url);
+      });
+      const delBtn = document.createElement('button');
+      delBtn.className = 'danger-btn';
+      delBtn.textContent = 'Remove';
+      delBtn.addEventListener('click', async () => {
+        state.bookmarks = await api.removeBookmark(bm.id);
+        renderBookmarksBar();
+        updateBookmarkStar();
+        openBookmarksModal();
+      });
+      btns.append(openBtn, delBtn);
+      card.appendChild(btns);
+      body.appendChild(card);
+    }
+  });
+}
+
+async function openSecretVaultModal(activeTab: 'files' | 'notes' | 'hidden' | 'pin' = 'files'): Promise<void> {
+  const [notes, files] = await Promise.all([api.getSecretNotes(), api.getSecretFiles()]);
+
+  openModal('🔒 Secret Vault & Stealth Privacy', (body) => {
+    const tabBar = document.createElement('div');
+    tabBar.className = 'modal-row';
+    const makeTab = (id: 'files' | 'notes' | 'hidden' | 'pin', label: string) => {
+      const b = document.createElement('button');
+      b.className = activeTab === id ? 'primary-sm-btn' : 'ghost-sm-btn';
+      b.textContent = label;
+      b.addEventListener('click', () => void openSecretVaultModal(id));
+      return b;
+    };
+    tabBar.append(
+      makeTab('files', `📁 Secret Files (${files.length})`),
+      makeTab('notes', `📝 Secret Notes (${notes.length})`),
+      makeTab('hidden', '🙈 Hidden Tabs'),
+      makeTab('pin', state.hasPin ? '🔑 PIN (Active)' : '🔑 Set PIN')
+    );
+    body.appendChild(tabBar);
+
+    if (activeTab === 'files') {
+      const top = document.createElement('div');
+      top.className = 'modal-row';
+      top.style.justifyContent = 'space-between';
+      top.innerHTML = `<span class="list-card-sub">Files are encrypted locally with AES-256-GCM inside your private vault.</span>`;
+      const addFileBtn = document.createElement('button');
+      addFileBtn.className = 'primary-sm-btn';
+      addFileBtn.textContent = '+ Hide / Save File';
+      addFileBtn.addEventListener('click', async () => {
+        await api.importSecretFile();
+        showToast('File encrypted & stored in Secret Vault');
+        void openSecretVaultModal('files');
+      });
+      top.appendChild(addFileBtn);
+      body.appendChild(top);
+
+      if (files.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'list-card';
+        empty.innerHTML = `<span class="list-card-sub">No secret files saved yet.</span>`;
+        body.appendChild(empty);
+      } else {
+        for (const f of files) {
+          const card = document.createElement('div');
+          card.className = 'list-card';
+          card.innerHTML = `
+            <div class="list-card-meta">
+              <div class="list-card-title">🔐 ${escapeHtml(f.name)}</div>
+              <div class="list-card-sub">${formatBytes(f.size)} • ${new Date(f.addedAt).toLocaleString()}</div>
+            </div>
+          `;
+          const btns = document.createElement('div');
+          btns.className = 'modal-row';
+          const expBtn = document.createElement('button');
+          expBtn.className = 'primary-sm-btn';
+          expBtn.textContent = 'Export';
+          expBtn.addEventListener('click', async () => {
+            const ok = await api.exportSecretFile(f.id, f.name);
+            if (ok) showToast(`Exported ${f.name}`);
+          });
+          const delBtn = document.createElement('button');
+          delBtn.className = 'danger-btn';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', async () => {
+            await api.deleteSecretFile(f.id);
+            void openSecretVaultModal('files');
+          });
+          btns.append(expBtn, delBtn);
+          card.appendChild(btns);
+          body.appendChild(card);
+        }
+      }
+    } else if (activeTab === 'notes') {
+      const form = document.createElement('div');
+      form.className = 'list-card';
+      form.style.flexDirection = 'column';
+      form.style.alignItems = 'stretch';
+      const titleIn = document.createElement('input');
+      titleIn.className = 'modal-input';
+      titleIn.placeholder = 'Secret note title (e.g. Private Key / Wallet / Account)';
+      const contentIn = document.createElement('textarea');
+      contentIn.className = 'modal-input';
+      contentIn.rows = 3;
+      contentIn.placeholder = 'Write encrypted note...';
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'primary-sm-btn';
+      saveBtn.textContent = '+ Save Encrypted Note';
+      saveBtn.addEventListener('click', async () => {
+        if (!contentIn.value.trim() && !titleIn.value.trim()) return;
+        await api.upsertSecretNote({ title: titleIn.value, content: contentIn.value });
+        showToast('Secret note encrypted & saved');
+        void openSecretVaultModal('notes');
+      });
+      form.append(titleIn, contentIn, saveBtn);
+      body.appendChild(form);
+
+      for (const n of notes) {
+        const card = document.createElement('div');
+        card.className = 'list-card';
+        card.innerHTML = `
+          <div class="list-card-meta">
+            <div class="list-card-title">🗝 ${escapeHtml(n.title)}</div>
+            <div class="list-card-sub" style="white-space:pre-wrap;">${escapeHtml(n.content)}</div>
+          </div>
+        `;
+        const delBtn = document.createElement('button');
+        delBtn.className = 'danger-btn';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          await api.deleteSecretNote(n.id);
+          void openSecretVaultModal('notes');
+        });
+        card.appendChild(delBtn);
+        body.appendChild(card);
+      }
+    } else if (activeTab === 'hidden') {
+      const visibleIds = getVisibleSlotIds();
+      for (const id of visibleIds) {
+        const slot = state.slots[id];
+        const card = document.createElement('div');
+        card.className = 'list-card';
+        card.innerHTML = `
+          <div class="list-card-meta">
+            <div class="list-card-title">Tab #${id} ${slot?.isHidden ? '• 🔒 Hidden' : '• Visible'}</div>
+            <div class="list-card-sub">${escapeHtml(slot?.url || 'https://www.google.com')}</div>
+          </div>
+        `;
+        const btn = document.createElement('button');
+        btn.className = slot?.isHidden ? 'primary-sm-btn' : 'ghost-sm-btn';
+        btn.textContent = slot?.isHidden ? 'Reveal Tab' : 'Hide Tab';
+        btn.addEventListener('click', async () => {
+          await api.setSlotHidden(id, !slot?.isHidden);
+          if (state.slots[id]) state.slots[id].isHidden = !slot?.isHidden;
+          void openSecretVaultModal('hidden');
+        });
+        card.appendChild(btn);
+        body.appendChild(card);
+      }
+    } else if (activeTab === 'pin') {
+      const info = document.createElement('div');
+      info.className = 'info-banner';
+      info.textContent =
+        'Set a PIN to lock PRIME X CYBERCORE™ on startup or anytime via Ctrl+Shift+L / Alt+X.';
+      body.appendChild(info);
+
+      const row = document.createElement('div');
+      row.className = 'modal-row';
+      const pinIn = document.createElement('input');
+      pinIn.type = 'password';
+      pinIn.className = 'modal-input';
+      pinIn.style.flex = '1';
+      pinIn.placeholder = 'Enter new PIN (4-8 digits)';
+      const savePinBtn = document.createElement('button');
+      savePinBtn.className = 'primary-sm-btn';
+      savePinBtn.textContent = 'Save PIN';
+      savePinBtn.addEventListener('click', async () => {
+        if (pinIn.value.trim().length < 4) {
+          showToast('PIN must be at least 4 characters');
+          return;
+        }
+        const res = await api.setVaultPin(pinIn.value);
+        state.hasPin = res.hasPin;
+        showToast('Privacy PIN saved');
+        void openSecretVaultModal('pin');
+      });
+      row.append(pinIn, savePinBtn);
+      body.appendChild(row);
+
+      const lockActions = document.createElement('div');
+      lockActions.className = 'modal-row';
+      if (state.hasPin) {
+        const lockNowBtn = document.createElement('button');
+        lockNowBtn.className = 'primary-sm-btn';
+        lockNowBtn.textContent = '🔒 Lock Browser Now';
+        lockNowBtn.addEventListener('click', () => {
+          closeModal();
+          void lockBrowserNow();
+        });
+        const removePinBtn = document.createElement('button');
+        removePinBtn.className = 'danger-btn';
+        removePinBtn.textContent = 'Remove PIN';
+        removePinBtn.addEventListener('click', async () => {
+          const res = await api.setVaultPin('');
+          state.hasPin = res.hasPin;
+          showToast('PIN removed');
+          void openSecretVaultModal('pin');
+        });
+        lockActions.append(lockNowBtn, removePinBtn);
+      }
+      body.appendChild(lockActions);
+    }
+  });
+}
+
+async function lockBrowserNow(): Promise<void> {
+  await api.lockVault();
+  state.isLocked = true;
+  lockError.textContent = '';
+  lockPinInput.value = '';
+  lockScreen.classList.remove('hidden');
+  lockPinInput.focus();
+}
+
+function openSettingsAboutModal(): void {
+  openModal('Settings & About PRIME X CYBERCORE™', (body) => {
+    const seRow = document.createElement('div');
+    seRow.className = 'menu-deck-row';
+    seRow.innerHTML = `<span class="menu-deck-label">Default Search Engine</span>`;
+    const select = document.createElement('select');
+    select.className = 'modal-select';
+    for (const opt of [
+      { id: 'google', label: 'Google (Default)' },
+      { id: 'duckduckgo', label: 'DuckDuckGo' },
+      { id: 'bing', label: 'Microsoft Bing' },
+      { id: 'brave', label: 'Brave Search' }
+    ]) {
+      const o = document.createElement('option');
+      o.value = opt.id;
+      o.textContent = opt.label;
+      if (state.searchEngine === opt.id) o.selected = true;
+      select.appendChild(o);
+    }
+    select.addEventListener('change', () => {
+      state.searchEngine = select.value as SearchEngineId;
+      void api.setSearchEngine(state.searchEngine);
+      updateGlobalHeaderUI();
+      showToast(`Search engine set to ${select.options[select.selectedIndex].text}`);
+    });
+    seRow.appendChild(select);
+    body.appendChild(seRow);
+
+    const verCard = document.createElement('div');
+    verCard.className = 'list-card';
+    verCard.innerHTML = `
+      <div class="list-card-meta">
+        <div class="list-card-title">PRIME X CYBERCORE™ — Version ${escapeHtml(state.appVersion || latestUpdateStatus.currentVersion)}</div>
+        <div class="list-card-sub">${escapeHtml(latestUpdateStatus.message || 'Chromium 144 • Multi-Tab & MV3 Extension Engine')}</div>
+      </div>
+    `;
+    const updBtn = document.createElement('button');
+    updBtn.className = 'primary-sm-btn';
+    updBtn.textContent =
+      latestUpdateStatus.state === 'downloaded'
+        ? `Update & Restart (v${latestUpdateStatus.availableVersion || ''})`
+        : 'Check for Updates';
+    updBtn.addEventListener('click', async () => {
+      if (latestUpdateStatus.state === 'downloaded') {
+        await api.quitAndInstallUpdate();
+        return;
+      }
+      updBtn.textContent = 'Checking...';
+      const next = await api.checkForUpdates();
+      renderUpdateStatus(next);
+      showToast(next.message || `Version ${next.currentVersion}`);
+      openSettingsAboutModal();
+    });
+    verCard.appendChild(updBtn);
+    body.appendChild(verCard);
   });
 }
 
 function openGlobalChromeMenu(): void {
   const activeOp = state.operators.find((o) => o.id === state.activeOperatorId);
-  openModal('PRIME X CYBERCORE™ Menu', (body) => {
+  const activeSlot = state.slots[state.selectedSlotId];
+  const curZoomPct = Math.round((activeSlot?.zoomFactor || 1) * 100);
+
+  openModal('PRIME X CYBERCORE™', (body) => {
+    // 1. Zoom Deck (first control, just like Chrome)
+    const zoomDeck = document.createElement('div');
+    zoomDeck.className = 'menu-deck-row';
+    zoomDeck.innerHTML = `<span class="menu-deck-label">Zoom (Tab #${state.selectedSlotId})</span>`;
+    const zoomBtns = document.createElement('div');
+    zoomBtns.className = 'menu-deck-btns';
+
+    const zoomOutBtn = document.createElement('button');
+    zoomOutBtn.className = 'ghost-sm-btn';
+    zoomOutBtn.textContent = '−';
+    const zoomLabel = document.createElement('span');
+    zoomLabel.className = 'list-card-sub';
+    zoomLabel.style.minWidth = '42px';
+    zoomLabel.style.textAlign = 'center';
+    zoomLabel.textContent = `${curZoomPct}%`;
+    const zoomInBtn = document.createElement('button');
+    zoomInBtn.className = 'ghost-sm-btn';
+    zoomInBtn.textContent = '+';
+    const zoomResetBtn = document.createElement('button');
+    zoomResetBtn.className = 'ghost-sm-btn';
+    zoomResetBtn.textContent = '100%';
+    const fullBtn = document.createElement('button');
+    fullBtn.className = 'ghost-sm-btn';
+    fullBtn.textContent = state.zoomedSlotId === state.selectedSlotId ? '⤡' : '⛶';
+    fullBtn.title = 'Fullscreen Tab';
+
+    const applyZoomDelta = async (nextFactor: number) => {
+      const updated = await api.setSlotZoom(state.selectedSlotId, nextFactor);
+      if (state.slots[state.selectedSlotId]) state.slots[state.selectedSlotId].zoomFactor = updated;
+      zoomLabel.textContent = `${Math.round(updated * 100)}%`;
+    };
+    zoomOutBtn.addEventListener('click', () => void applyZoomDelta((state.slots[state.selectedSlotId]?.zoomFactor || 1) - 0.1));
+    zoomInBtn.addEventListener('click', () => void applyZoomDelta((state.slots[state.selectedSlotId]?.zoomFactor || 1) + 0.1));
+    zoomResetBtn.addEventListener('click', () => void applyZoomDelta(1));
+    fullBtn.addEventListener('click', () => {
+      closeModal();
+      void toggleZoom(state.zoomedSlotId === state.selectedSlotId ? null : state.selectedSlotId);
+    });
+    zoomBtns.append(zoomOutBtn, zoomLabel, zoomInBtn, zoomResetBtn, fullBtn);
+    zoomDeck.appendChild(zoomBtns);
+    body.appendChild(zoomDeck);
+
+    // 2. Edit Deck (Cut / Copy / Paste)
+    const editDeck = document.createElement('div');
+    editDeck.className = 'menu-deck-row';
+    editDeck.innerHTML = `<span class="menu-deck-label">Edit (Tab #${state.selectedSlotId})</span>`;
+    const editBtns = document.createElement('div');
+    editBtns.className = 'menu-deck-btns';
+    for (const act of [
+      { id: 'cut' as const, label: 'Cut' },
+      { id: 'copy' as const, label: 'Copy' },
+      { id: 'paste' as const, label: 'Paste' }
+    ]) {
+      const b = document.createElement('button');
+      b.className = 'ghost-sm-btn';
+      b.textContent = act.label;
+      b.addEventListener('click', () => {
+        closeModal();
+        void api.slotEditCommand(state.selectedSlotId, act.id);
+      });
+      editBtns.appendChild(b);
+    }
+    editDeck.appendChild(editBtns);
+    body.appendChild(editDeck);
+
     const list = document.createElement('div');
     list.className = 'chrome-menu-list';
 
@@ -540,21 +1144,38 @@ function openGlobalChromeMenu(): void {
       list.appendChild(btn);
     };
 
-    addItem('🧩 Manage Extensions (chrome://extensions)', `${state.extensions.length} installed`, () => {
+    addItem('🔍 Find in Page', 'Ctrl+F', () => {
+      closeModal();
+      openFindBar();
+    });
+    addItem('🌐 Translate Active Page (বাংলা / Auto)', `Tab #${state.selectedSlotId}`, () => {
+      closeModal();
+      void api.translateSlot(state.selectedSlotId, 'bn');
+    });
+    addItem('🖨 Print Page', 'Ctrl+P', () => {
+      closeModal();
+      void api.printSlot(state.selectedSlotId);
+    });
+    addItem('📸 Capture Tab Screenshot (PNG)', `Save Tab #${state.selectedSlotId}`, async () => {
+      closeModal();
+      const res = await api.captureSlotScreenshot(state.selectedSlotId);
+      if (res.ok && res.path) showToast(`Saved screenshot: ${res.path}`);
+    });
+
+    const sep0 = document.createElement('div');
+    sep0.className = 'chrome-menu-sep';
+    list.appendChild(sep0);
+
+    addItem('🧩 Extensions (chrome://extensions)', `${state.extensions.length} installed`, () => {
       void openManageExtensionsModal(state.selectedSlotId);
     });
-    addItem(
-      '🔐 Session Mode (Shared vs Isolated)',
-      state.sessionMode === 'shared' ? 'Shared Login (Chrome-style)' : 'Isolated Per-Tab',
-      () => {
-        void toggleSessionMode();
-        closeModal();
-      }
-    );
-    addItem('🕒 Active Tab History', `Tab #${state.selectedSlotId}`, () => {
+    addItem('⭐ Bookmarks Manager', `${state.bookmarks.length} saved (Ctrl+Shift+B)`, () => {
+      openBookmarksModal();
+    });
+    addItem('🕒 History', `Tab #${state.selectedSlotId} (Ctrl+H)`, () => {
       void openSlotHistoryModal(state.selectedSlotId);
     });
-    addItem('⬇ Active Tab Downloads', `Tab #${state.selectedSlotId}`, () => {
+    addItem('⬇ Downloads', `Tab #${state.selectedSlotId} (Ctrl+J)`, () => {
       void openSlotDownloadsModal(state.selectedSlotId);
     });
 
@@ -562,40 +1183,60 @@ function openGlobalChromeMenu(): void {
     sep1.className = 'chrome-menu-sep';
     list.appendChild(sep1);
 
+    addItem('🔒 Secret Vault (Files, Notes & PIN)', 'Encrypted local vault', () => {
+      void openSecretVaultModal('files');
+    });
+    addItem(
+      activeSlot?.isHidden ? '👁 Reveal Active Tab' : '🙈 Hide Active Tab (Stealth)',
+      `Tab #${state.selectedSlotId} (Ctrl+Shift+H)`,
+      async () => {
+        await api.setSlotHidden(state.selectedSlotId, !activeSlot?.isHidden);
+        closeModal();
+      }
+    );
+    addItem(
+      '🔐 Session Mode (Isolated vs Shared)',
+      state.sessionMode === 'isolated' ? 'Isolated Per-Tab' : 'Shared Login',
+      () => {
+        void toggleSessionMode();
+        closeModal();
+      }
+    );
+
+    const sep2 = document.createElement('div');
+    sep2.className = 'chrome-menu-sep';
+    list.appendChild(sep2);
+
+    addItem('🎨 Customize Chrome (Themes & Accent)', state.theme, () => {
+      openCustomizeModal();
+    });
     addItem('📐 Custom Tab Grid (1–15 Tabs)', `Current: ${state.cols}×${state.rows}`, () => {
       openCustomGridModal();
     });
     addItem('👥 Operators & Saved Workspaces', activeOp?.name || 'Operator 1', () => {
       openWorkspacesModal();
     });
-    addItem('☾ Sleep Other Tabs (Keep Active Tab)', `Save RAM`, async () => {
+    addItem('🛠 Developer Tools (Inspect Tab)', `F12 • Tab #${state.selectedSlotId}`, () => {
+      closeModal();
+      void api.toggleSlotDevTools(state.selectedSlotId);
+    });
+    addItem('☾ Sleep Other Tabs / ☀ Wake All', `RAM Optimizer`, async () => {
       await api.sleepNonSelected(state.selectedSlotId);
       showToast(`Slept other tabs (Tab #${state.selectedSlotId} active)`);
       closeModal();
     });
-    addItem('☀ Wake All Open Tabs', `Staggered load`, async () => {
-      const visible = getVisibleSlotIds();
-      await api.wakeVisible(visible);
-      showToast(`Waking ${visible.length} tabs`);
-      closeModal();
-    });
-
-    const sep2 = document.createElement('div');
-    sep2.className = 'chrome-menu-sep';
-    list.appendChild(sep2);
-
-    addItem('🌐 Real Chrome Multi-Profile Mode', 'Fallback for Chrome-only extensions', () => {
+    addItem('🌐 Real Chrome Multi-Profile Launcher', 'External fallback', () => {
       openChromeModeModal();
     });
-    addItem('🔄 Check for Browser Updates', latestUpdateStatus.message || `v${latestUpdateStatus.currentVersion}`, async () => {
-      if (latestUpdateStatus.state === 'downloaded') {
-        await api.quitAndInstallUpdate();
-        return;
+    addItem(
+      '⚙ Settings & About PRIME X CYBERCORE™',
+      latestUpdateStatus.state === 'downloaded'
+        ? `Update Ready (v${latestUpdateStatus.availableVersion || ''})`
+        : `v${state.appVersion || latestUpdateStatus.currentVersion}`,
+      () => {
+        openSettingsAboutModal();
       }
-      const next = await api.checkForUpdates();
-      renderUpdateStatus(next);
-      showToast(next.message || `Version ${next.currentVersion}`);
-    });
+    );
 
     body.appendChild(list);
   });
@@ -646,6 +1287,10 @@ function openTabChromeMenu(slotId: number): void {
         void toggleZoom(state.zoomedSlotId === slotId ? null : slotId);
       }
     );
+    addItem(slot?.isHidden ? '👁 Reveal Tab' : '🙈 Hide Tab (Stealth)', 'Preserve cookies & login', () => {
+      void api.setSlotHidden(slotId, !slot?.isHidden);
+      closeModal();
+    });
     addItem(slot?.isSleeping ? '☀ Wake Tab' : '☾ Sleep Tab', 'Free RAM, keep cookies', () => {
       if (slot?.isSleeping) void api.wakeSlot(slotId);
       else void api.sleepSlot(slotId);
@@ -1449,22 +2094,7 @@ function openChromeModeModal(): void {
 
 function renderUpdateStatus(status: UpdateStatusPayload): void {
   latestUpdateStatus = status;
-  updateActionBtn.classList.remove('ready', 'downloading');
-
-  if (status.state === 'downloaded') {
-    updateActionBtn.classList.add('ready');
-    updateBtnLabel.textContent = `Update & Restart (v${status.availableVersion || ''})`;
-    updateActionBtn.title = 'Click to install downloaded update and restart';
-  } else if (status.state === 'downloading' || status.state === 'available') {
-    updateActionBtn.classList.add('downloading');
-    updateBtnLabel.textContent =
-      typeof status.percent === 'number' ? `Updating ${status.percent}%` : 'Updating...';
-  } else if (status.state === 'checking') {
-    updateBtnLabel.textContent = 'Checking...';
-  } else {
-    updateBtnLabel.textContent = `v${status.currentVersion || '1.0.3'}`;
-    updateActionBtn.title = status.message || 'Check for Updates';
-  }
+  menuUpdateDot.classList.toggle('hidden', status.state !== 'downloaded');
 }
 
 function bindEvents(): void {
@@ -1476,11 +2106,65 @@ function bindEvents(): void {
   });
   winCloseBtn.addEventListener('click', () => void api.closeWindow());
 
+  vaultQuickBtn.addEventListener('click', () => void openSecretVaultModal('files'));
+  customizeQuickBtn.addEventListener('click', () => openCustomizeModal());
+
   themeToggleBtn.addEventListener('click', () => {
-    const nextTheme = state.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme: ThemeMode = state.theme === 'light' ? 'dark' : 'light';
     state.theme = nextTheme;
-    applyTheme(nextTheme);
+    applyTheme(nextTheme, state.accentColor);
     void api.setTheme(nextTheme);
+  });
+
+  globalBackBtn.addEventListener('click', () => void api.goBack(state.selectedSlotId));
+  globalForwardBtn.addEventListener('click', () => void api.goForward(state.selectedSlotId));
+  globalReloadBtn.addEventListener('click', () => void api.reloadSlot(state.selectedSlotId));
+  globalHomeBtn.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'https://www.google.com'));
+
+  searchEngineBadge.addEventListener('click', () => openSettingsAboutModal());
+  bookmarkStarBtn.addEventListener('click', async () => {
+    const slot = state.slots[state.selectedSlotId];
+    const url = slot?.url || 'https://www.google.com';
+    const existing = state.bookmarks.find((b) => b.url === url);
+    if (existing) {
+      state.bookmarks = await api.removeBookmark(existing.id);
+      showToast('Removed bookmark');
+    } else {
+      state.bookmarks = await api.addBookmark(slot?.title || url, url);
+      showToast('Bookmarked!');
+    }
+    renderBookmarksBar();
+    updateBookmarkStar();
+    scheduleBoundsSync();
+  });
+
+  findInput.addEventListener('input', () => {
+    void api.findInSlot(state.selectedSlotId, findInput.value, true, false);
+  });
+  findInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void api.findInSlot(state.selectedSlotId, findInput.value, !e.shiftKey, true);
+    } else if (e.key === 'Escape') {
+      closeFindBar();
+    }
+  });
+  findNextBtn.addEventListener('click', () => void api.findInSlot(state.selectedSlotId, findInput.value, true, true));
+  findPrevBtn.addEventListener('click', () => void api.findInSlot(state.selectedSlotId, findInput.value, false, true));
+  findCloseBtn.addEventListener('click', closeFindBar);
+
+  lockForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await api.unlockVault(lockPinInput.value);
+    if (res.ok) {
+      state.isLocked = false;
+      lockScreen.classList.add('hidden');
+      lockError.textContent = '';
+      lockPinInput.value = '';
+    } else {
+      lockError.textContent = 'Incorrect PIN. Please try again.';
+      lockPinInput.select();
+    }
   });
 
   globalUrlForm.addEventListener('submit', (e) => {
@@ -1523,16 +2207,55 @@ function bindEvents(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
     if (e.key === 'Escape') {
-      if (modalOpen) {
+      if (!findBar.classList.contains('hidden')) {
+        closeFindBar();
+      } else if (modalOpen) {
         closeModal();
       } else if (state?.zoomedSlotId !== null) {
         void toggleZoom(null);
       }
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+    } else if (ctrl && e.shiftKey && key === 'b') {
+      e.preventDefault();
+      state.showBookmarksBar = !state.showBookmarksBar;
+      void api.setShowBookmarksBar(state.showBookmarksBar);
+      renderBookmarksBar();
+      scheduleBoundsSync();
+    } else if (ctrl && e.shiftKey && key === 'h') {
+      e.preventDefault();
+      const cur = state.slots[state.selectedSlotId];
+      void api.setSlotHidden(state.selectedSlotId, !cur?.isHidden);
+    } else if ((ctrl && e.shiftKey && key === 'l') || (e.altKey && key === 'x')) {
+      e.preventDefault();
+      if (state.hasPin) {
+        void lockBrowserNow();
+      } else {
+        void openSecretVaultModal('pin');
+      }
+    } else if (ctrl && key === 'l') {
       e.preventDefault();
       globalUrlInput.focus();
       globalUrlInput.select();
+    } else if (ctrl && key === 'f') {
+      e.preventDefault();
+      openFindBar();
+    } else if (ctrl && key === 'h') {
+      e.preventDefault();
+      void openSlotHistoryModal(state.selectedSlotId);
+    } else if (ctrl && key === 'j') {
+      e.preventDefault();
+      void openSlotDownloadsModal(state.selectedSlotId);
+    } else if (ctrl && key === 'd') {
+      e.preventDefault();
+      bookmarkStarBtn.click();
+    } else if (ctrl && key === 'p') {
+      e.preventDefault();
+      void api.printSlot(state.selectedSlotId);
+    } else if (e.key === 'F12') {
+      e.preventDefault();
+      void api.toggleSlotDevTools(state.selectedSlotId);
     }
   });
 
@@ -1549,12 +2272,22 @@ function bindEvents(): void {
       if (document.activeElement !== globalUrlInput) {
         globalUrlInput.value = slotState.url || '';
       }
+      globalBackBtn.disabled = !slotState.canGoBack;
+      globalForwardBtn.disabled = !slotState.canGoForward;
+      globalReloadBtn.innerHTML = slotState.isLoading ? '&#x2715;' : '&#x21BB;';
+      updateBookmarkStar();
       syncToolbarExtensionActions();
     }
   });
 
   api.onSlotSelected((slotId) => {
     selectSlot(slotId, false);
+  });
+
+  api.onFoundInPage((payload) => {
+    if (payload.slotId === state.selectedSlotId) {
+      findCount.textContent = `${payload.activeMatchOrdinal}/${payload.matches}`;
+    }
   });
 
   api.onDownloadUpdated((entry) => {
@@ -1569,36 +2302,25 @@ function bindEvents(): void {
     scheduleBoundsSync();
   });
 
-  updateActionBtn.addEventListener('click', async () => {
-    if (latestUpdateStatus.state === 'downloaded') {
-      await api.quitAndInstallUpdate();
-      return;
-    }
-    updateBtnLabel.textContent = 'Checking...';
-    const next = await api.checkForUpdates();
-    renderUpdateStatus(next);
-    if (next.message) {
-      showToast(next.message);
-    }
-  });
-
   api.onUpdateStatus((status) => {
     const prevState = latestUpdateStatus.state;
     renderUpdateStatus(status);
     if (status.state === 'downloaded' && prevState !== 'downloaded') {
-      showToast(`Update v${status.availableVersion || ''} ready! Click "Update & Restart".`);
-    } else if (status.state === 'error' && status.message) {
-      showToast(`Update notice: ${status.message}`);
+      showToast(`Update v${status.availableVersion || ''} ready in Menu (⋮) → Settings & About`);
     }
   });
 }
 
 async function init(): Promise<void> {
   state = await api.getSnapshot();
-  applyTheme(state.theme);
+  applyTheme(state.theme, state.accentColor);
   updateGlobalHeaderUI();
   bindEvents();
   rebuildGrid();
+  if (state.isLocked) {
+    lockScreen.classList.remove('hidden');
+    lockPinInput.focus();
+  }
   const initialUpdate = await api.getUpdateStatus();
   renderUpdateStatus(initialUpdate);
 }

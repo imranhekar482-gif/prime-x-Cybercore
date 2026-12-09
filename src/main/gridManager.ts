@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, dialog, Menu, MenuItemConstructorOptions, nativeImage, session, WebContentsView } from 'electron';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -6,6 +6,7 @@ import {
   DownloadEntry,
   ExtensionRecord,
   ProxyConfig,
+  SearchEngineId,
   SessionMode,
   SlotBoundsPayload,
   SlotRuntimeState,
@@ -15,8 +16,8 @@ import { AppStore } from './store';
 
 export const MAX_SLOTS = 15;
 export const SHARED_PARTITION = 'persist:cybercore-shared';
-const STAGGER_BATCH_SIZE = 2;
-const STAGGER_DELAY_MS = 350;
+const STAGGER_BATCH_SIZE = 3;
+const STAGGER_DELAY_MS = 120;
 
 interface ManagedSlot {
   slotId: number;
@@ -35,7 +36,7 @@ interface SessionExtensionsShim {
   };
 }
 
-export function normalizeUrlInput(rawInput: string): string {
+export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId = 'google'): string {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     return 'https://www.google.com';
@@ -51,7 +52,11 @@ export function normalizeUrlInput(rawInput: string): string {
   if (looksLikeDomainOrIp) {
     return `https://${trimmed}`;
   }
-  return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
+  const q = encodeURIComponent(trimmed);
+  if (searchEngine === 'duckduckgo') return `https://duckduckgo.com/?q=${q}`;
+  if (searchEngine === 'bing') return `https://www.bing.com/search?q=${q}`;
+  if (searchEngine === 'brave') return `https://search.brave.com/search?q=${q}`;
+  return `https://www.google.com/search?q=${q}`;
 }
 
 export class GridManager {
@@ -79,11 +84,14 @@ export class GridManager {
       const sharedSes = this.getSharedSession();
       this.ensureExtensionBridge(sharedSes);
       void this.loadAllEnabledExtensionsIntoSession(sharedSes);
+    } else {
+      const selectedId = this.store.getState().selectedSlotId || 1;
+      this.ensureExtensionBridge(this.getSlotSession(selectedId));
     }
   }
 
   public getSessionMode(): SessionMode {
-    return this.store.getState().sessionMode || 'shared';
+    return this.store.getState().sessionMode || 'isolated';
   }
 
   public getSharedSession(): Electron.Session {
@@ -139,10 +147,11 @@ export class GridManager {
         const requestedUrl = details.url ? details.url : 'https://www.google.com';
         const wantActive = details.active !== false;
 
-        // Try placing into an idle visible grid slot whose URL is blank or default Google homepage
+        // Try placing into an idle visible grid slot that shares THIS exact session
         const data = this.store.getState();
         const visibleTotal = Math.min(MAX_SLOTS, Math.max(1, data.cols * data.rows));
         for (let id = 1; id <= visibleTotal; id++) {
+          if (this.getSlotSession(id) !== ses) continue;
           const candidate = this.ensureSlotRecord(id);
           const currentUrl = (candidate.state.url || '').replace(/\/+$/, '');
           const isIdleDefault =
@@ -250,7 +259,8 @@ export class GridManager {
         if (win !== this.win && !win.isDestroyed()) {
           win.close();
         }
-      }
+      },
+      requestPermissions: async () => true
     });
 
     this.extensionBridges.set(ses, bridge);
@@ -357,11 +367,14 @@ export class GridManager {
         isSleeping: false,
         isInitialized: false,
         isQueued: false,
+        isHidden: false,
+        zoomFactor: 1,
         proxy: { ...persisted.proxy },
         historyCount: persisted.history.length
       }
     };
     this.slots.set(slotId, slot);
+    this.ensureExtensionBridge(this.getSlotSession(slotId));
     return slot;
   }
 
@@ -437,7 +450,7 @@ export class GridManager {
       const view = slot.view;
       if (!view) continue;
 
-      if (this.overlayActive || slot.state.isSleeping) {
+      if (this.overlayActive || slot.state.isSleeping || slot.state.isHidden) {
         view.setVisible(false);
         continue;
       }
@@ -575,6 +588,37 @@ export class GridManager {
       bridge.addTab(childWin.webContents, childWin);
     });
 
+    wc.on('context-menu', (_event, params) => {
+      const extItems = bridge.getContextMenuItems(wc, params);
+      const template: MenuItemConstructorOptions[] = [
+        { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+        { label: 'Reload', click: () => wc.reload() },
+        { type: 'separator' }
+      ];
+      if (params.isEditable) {
+        template.push(
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' }
+        );
+      } else if (params.selectionText) {
+        template.push({ role: 'copy' });
+      }
+      if (extItems.length > 0) {
+        template.push({ type: 'separator' }, ...extItems.map((item) => ({
+          label: item.label,
+          type: item.type,
+          checked: item.checked,
+          enabled: item.enabled,
+          click: item.click
+        } as MenuItemConstructorOptions)));
+      }
+      const menu = Menu.buildFromTemplate(template);
+      menu.popup({ window: this.win });
+    });
+
     wc.on('did-start-loading', () => {
       slot.state.isLoading = true;
       slot.state.lastError = undefined;
@@ -631,10 +675,20 @@ export class GridManager {
       this.emitSlotUpdate(slotId);
     });
 
+    wc.on('found-in-page', (_event, result) => {
+      if (!this.win.isDestroyed()) {
+        this.win.webContents.send('slot:foundInPage', {
+          slotId,
+          activeMatchOrdinal: result.activeMatchOrdinal,
+          matches: result.matches
+        });
+      }
+    });
+
     this.win.contentView.addChildView(view);
     this.syncAllViewVisibilityAndBounds();
 
-    const targetUrl = normalizeUrlInput(slot.state.url);
+    const targetUrl = normalizeUrlInput(slot.state.url, this.store.getState().searchEngine);
     slot.state.url = targetUrl;
     this.emitSlotUpdate(slotId);
     wc.loadURL(targetUrl).catch((err) => {
@@ -645,7 +699,7 @@ export class GridManager {
 
   public async navigateSlot(slotId: number, rawInput: string): Promise<void> {
     const slot = this.ensureSlotRecord(slotId);
-    const targetUrl = normalizeUrlInput(rawInput);
+    const targetUrl = normalizeUrlInput(rawInput, this.store.getState().searchEngine);
     slot.state.url = targetUrl;
     slot.state.lastError = undefined;
     this.store.setSlotUrl(slotId, targetUrl);
@@ -670,7 +724,7 @@ export class GridManager {
   }
 
   public async navigateAllVisible(slotIds: number[], rawInput: string): Promise<void> {
-    const targetUrl = normalizeUrlInput(rawInput);
+    const targetUrl = normalizeUrlInput(rawInput, this.store.getState().searchEngine);
     for (const slotId of slotIds) {
       const slot = this.ensureSlotRecord(slotId);
       slot.state.url = targetUrl;
@@ -724,9 +778,93 @@ export class GridManager {
 
   public focusSlotWebContents(slotId: number): void {
     const slot = this.slots.get(slotId);
-    if (slot?.view && !slot.state.isSleeping) {
+    if (slot?.view && !slot.state.isSleeping && !slot.state.isHidden) {
       slot.view.webContents.focus();
     }
+  }
+
+  public setSlotZoom(slotId: number, factor: number): number {
+    const clamped = Math.max(0.3, Math.min(3.0, Math.round(factor * 100) / 100));
+    const slot = this.ensureSlotRecord(slotId);
+    slot.state.zoomFactor = clamped;
+    if (slot.view && !slot.view.webContents.isDestroyed()) {
+      slot.view.webContents.setZoomFactor(clamped);
+    }
+    this.emitSlotUpdate(slotId);
+    return clamped;
+  }
+
+  public setSlotHidden(slotId: number, hidden: boolean): void {
+    const slot = this.ensureSlotRecord(slotId);
+    slot.state.isHidden = hidden;
+    this.syncAllViewVisibilityAndBounds();
+    this.emitSlotUpdate(slotId);
+  }
+
+  public findInSlot(slotId: number, query: string, forward = true, findNext = false): void {
+    const slot = this.slots.get(slotId);
+    if (!slot?.view || slot.view.webContents.isDestroyed()) return;
+    if (!query.trim()) {
+      slot.view.webContents.stopFindInPage('clearSelection');
+      return;
+    }
+    slot.view.webContents.findInPage(query, { forward, findNext });
+  }
+
+  public stopFindInSlot(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && !slot.view.webContents.isDestroyed()) {
+      slot.view.webContents.stopFindInPage('clearSelection');
+    }
+  }
+
+  public slotEditCommand(slotId: number, action: 'cut' | 'copy' | 'paste' | 'selectAll'): void {
+    const slot = this.slots.get(slotId);
+    if (!slot?.view || slot.view.webContents.isDestroyed()) return;
+    const wc = slot.view.webContents;
+    wc.focus();
+    if (action === 'cut') wc.cut();
+    else if (action === 'copy') wc.copy();
+    else if (action === 'paste') wc.paste();
+    else if (action === 'selectAll') wc.selectAll();
+  }
+
+  public printSlot(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (slot?.view && !slot.view.webContents.isDestroyed()) {
+      slot.view.webContents.print({ silent: false });
+    }
+  }
+
+  public toggleSlotDevTools(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (!slot?.view || slot.view.webContents.isDestroyed()) return;
+    const wc = slot.view.webContents;
+    if (wc.isDevToolsOpened()) wc.closeDevTools();
+    else wc.openDevTools({ mode: 'detach' });
+  }
+
+  public async translateSlot(slotId: number, targetLang = 'bn'): Promise<void> {
+    const slot = this.ensureSlotRecord(slotId);
+    const current = slot.state.url || 'https://www.google.com';
+    const translateUrl = `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(targetLang)}&u=${encodeURIComponent(current)}`;
+    await this.navigateSlot(slotId, translateUrl);
+  }
+
+  public async captureSlotScreenshot(slotId: number): Promise<{ ok: boolean; path?: string }> {
+    const slot = this.slots.get(slotId);
+    if (!slot?.view || slot.view.webContents.isDestroyed()) return { ok: false };
+    const image = await slot.view.webContents.capturePage();
+    this.setOverlayActive(true);
+    const res = await dialog.showSaveDialog(this.win, {
+      title: `Save Tab #${slotId} Screenshot`,
+      defaultPath: `cybercore-tab-${slotId}-${Date.now()}.png`,
+      filters: [{ name: 'PNG Image', extensions: ['png'] }]
+    });
+    this.setOverlayActive(false);
+    if (res.canceled || !res.filePath) return { ok: false };
+    fs.writeFileSync(res.filePath, image.toPNG());
+    return { ok: true, path: res.filePath };
   }
 
   public sleepSlot(slotId: number): void {

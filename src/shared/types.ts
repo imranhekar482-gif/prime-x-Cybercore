@@ -1,4 +1,6 @@
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
+
+export type SearchEngineId = 'google' | 'duckduckgo' | 'bing' | 'brave';
 
 export type AddressTargetMode = 'selected' | 'all';
 
@@ -58,6 +60,8 @@ export interface SlotRuntimeState {
   isSleeping: boolean;
   isInitialized: boolean;
   isQueued: boolean;
+  isHidden?: boolean;
+  zoomFactor?: number;
   favicon?: string;
   proxy: ProxyConfig;
   historyCount: number;
@@ -107,6 +111,33 @@ export interface QuickLink {
   color: string;
 }
 
+export interface BookmarkEntry {
+  id: string;
+  title: string;
+  url: string;
+  createdAt: number;
+}
+
+export interface SecretNoteEntry {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt: number;
+}
+
+export interface SecretFileEntry {
+  id: string;
+  name: string;
+  size: number;
+  addedAt: number;
+}
+
+export interface FindResultPayload {
+  slotId: number;
+  activeMatchOrdinal: number;
+  matches: number;
+}
+
 export interface SlotBoundsPayload {
   slotId: number;
   x: number;
@@ -118,6 +149,11 @@ export interface SlotBoundsPayload {
 
 export interface AppConfigSnapshot {
   theme: ThemeMode;
+  accentColor: string;
+  showBookmarksBar: boolean;
+  searchEngine: SearchEngineId;
+  hasPin: boolean;
+  isLocked: boolean;
   cols: number;
   rows: number;
   selectedSlotId: number;
@@ -130,9 +166,11 @@ export interface AppConfigSnapshot {
   presets: WorkspacePreset[];
   extensions: ExtensionRecord[];
   quickLinks: QuickLink[];
+  bookmarks: BookmarkEntry[];
   slots: Record<number, SlotRuntimeState>;
   isMaximized: boolean;
   maxSlots: number;
+  appVersion: string;
 }
 
 export interface ChromeLauncherOptions {

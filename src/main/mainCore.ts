@@ -8,17 +8,21 @@ import {
   AppConfigSnapshot,
   ChromeLauncherOptions,
   ProxyConfig,
+  SearchEngineId,
   SessionMode,
   SlotBoundsPayload,
   ThemeMode,
   WorkspacePreset
 } from '../shared/types';
 import { GridManager, MAX_SLOTS } from './gridManager';
+import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
 
 let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let gridManager: GridManager;
+let secretVault: SecretVaultStore;
+let isLocked = false;
 let handlersRegistered = false;
 
 function resolveChromeLauncherScript(): string {
@@ -38,6 +42,11 @@ function buildSnapshot(): AppConfigSnapshot {
   const visibleCount = Math.min(MAX_SLOTS, Math.max(1, data.cols * data.rows));
   return {
     theme: data.theme,
+    accentColor: data.accentColor,
+    showBookmarksBar: data.showBookmarksBar,
+    searchEngine: data.searchEngine,
+    hasPin: secretVault.hasPin(),
+    isLocked,
     cols: data.cols,
     rows: data.rows,
     selectedSlotId: data.selectedSlotId,
@@ -50,9 +59,11 @@ function buildSnapshot(): AppConfigSnapshot {
     presets: data.presets,
     extensions: gridManager.getExtensionStatuses(),
     quickLinks: data.quickLinks,
+    bookmarks: data.bookmarks,
     slots: gridManager.getAllSlotStates(Math.max(visibleCount, MAX_SLOTS)),
     isMaximized: mainWindow ? mainWindow.isMaximized() : false,
-    maxSlots: MAX_SLOTS
+    maxSlots: MAX_SLOTS,
+    appVersion: app.getVersion()
   };
 }
 
@@ -64,6 +75,26 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ui:setTheme', (_e, theme: ThemeMode) => {
     store.setTheme(theme);
+  });
+
+  ipcMain.handle('ui:setAccentColor', (_e, color: string) => {
+    store.setAccentColor(color);
+  });
+
+  ipcMain.handle('ui:setShowBookmarksBar', (_e, show: boolean) => {
+    store.setShowBookmarksBar(show);
+  });
+
+  ipcMain.handle('ui:setSearchEngine', (_e, engine: SearchEngineId) => {
+    store.setSearchEngine(engine);
+  });
+
+  ipcMain.handle('bookmarks:add', (_e, title: string, url: string) => {
+    return store.addBookmark(title, url);
+  });
+
+  ipcMain.handle('bookmarks:remove', (_e, id: string) => {
+    return store.removeBookmark(id);
   });
 
   ipcMain.handle('ui:setAddressMode', (_e, mode: AddressTargetMode) => {
@@ -188,6 +219,94 @@ function registerCoreIpcHandlers(): void {
   ipcMain.handle('slot:focusView', (_e, slotId: number) => {
     gridManager.focusSlotWebContents(slotId);
   });
+
+  ipcMain.handle('slot:setZoom', (_e, slotId: number, factor: number) => {
+    return gridManager.setSlotZoom(slotId, factor);
+  });
+
+  ipcMain.handle('slot:setHidden', (_e, slotId: number, hidden: boolean) => {
+    gridManager.setSlotHidden(slotId, hidden);
+  });
+
+  ipcMain.handle('slot:find', (_e, slotId: number, query: string, forward = true, findNext = false) => {
+    gridManager.findInSlot(slotId, query, forward, findNext);
+  });
+
+  ipcMain.handle('slot:stopFind', (_e, slotId: number) => {
+    gridManager.stopFindInSlot(slotId);
+  });
+
+  ipcMain.handle('slot:edit', (_e, slotId: number, action: 'cut' | 'copy' | 'paste' | 'selectAll') => {
+    gridManager.slotEditCommand(slotId, action);
+  });
+
+  ipcMain.handle('slot:print', (_e, slotId: number) => {
+    gridManager.printSlot(slotId);
+  });
+
+  ipcMain.handle('slot:devTools', (_e, slotId: number) => {
+    gridManager.toggleSlotDevTools(slotId);
+  });
+
+  ipcMain.handle('slot:translate', async (_e, slotId: number, targetLang = 'bn') => {
+    await gridManager.translateSlot(slotId, targetLang);
+  });
+
+  ipcMain.handle('slot:screenshot', async (_e, slotId: number) => {
+    return await gridManager.captureSlotScreenshot(slotId);
+  });
+
+  ipcMain.handle('vault:setPin', (_e, pin: string) => {
+    secretVault.setPin(pin);
+    return { hasPin: secretVault.hasPin() };
+  });
+
+  ipcMain.handle('vault:unlock', (_e, pin: string) => {
+    const ok = secretVault.verifyPin(pin);
+    if (ok) {
+      isLocked = false;
+      gridManager.setOverlayActive(false);
+    }
+    return { ok };
+  });
+
+  ipcMain.handle('vault:lock', () => {
+    isLocked = true;
+    gridManager.setOverlayActive(true);
+  });
+
+  ipcMain.handle('vault:getNotes', () => secretVault.getNotes());
+  ipcMain.handle('vault:upsertNote', (_e, note: { id?: string; title: string; content: string }) =>
+    secretVault.upsertNote(note)
+  );
+  ipcMain.handle('vault:deleteNote', (_e, id: string) => secretVault.deleteNote(id));
+
+  ipcMain.handle('vault:getFiles', () => secretVault.getFiles());
+  ipcMain.handle('vault:importFile', async () => {
+    if (!mainWindow) return secretVault.getFiles();
+    gridManager.setOverlayActive(true);
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Add File to Encrypted Secret Vault',
+      properties: ['openFile', 'multiSelections']
+    });
+    if (!res.canceled && res.filePaths.length > 0) {
+      for (const fp of res.filePaths) {
+        secretVault.importFile(fp);
+      }
+    }
+    return secretVault.getFiles();
+  });
+  ipcMain.handle('vault:exportFile', async (_e, id: string, suggestedName: string) => {
+    if (!mainWindow) return false;
+    gridManager.setOverlayActive(true);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export Secret File',
+      defaultPath: suggestedName
+    });
+    if (res.canceled || !res.filePath) return false;
+    return secretVault.exportFile(id, res.filePath);
+  });
+  ipcMain.handle('vault:deleteFile', (_e, id: string) => secretVault.deleteFile(id));
 
   ipcMain.handle('ext:pickAndAdd', async (_e, target: 'all' | number = 'all') => {
     if (!mainWindow) return null;
@@ -323,7 +442,12 @@ function registerCoreIpcHandlers(): void {
 export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   mainWindow = win;
   store = new AppStore();
+  secretVault = new SecretVaultStore();
+  isLocked = secretVault.hasPin();
   gridManager = new GridManager(win, store);
+  if (isLocked) {
+    gridManager.setOverlayActive(true);
+  }
 
   registerCoreIpcHandlers();
 

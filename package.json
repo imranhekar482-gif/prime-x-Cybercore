@@ -1,7 +1,7 @@
 {
   "name": "prime-x-cybercore",
   "productName": "PRIME X CYBERCORE",
-  "version": "1.0.3",
+  "version": "1.0.5",
   "description": "PRIME X CYBERCORE™ — Chrome-Style Multi-Tab Browser with Full MV3 Extension Support (Max 15 Tabs)",
   "main": "dist/main/main.js",
   "scripts": {
@@ -81,6 +81,7 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
+      "include": "build/installer.nsh",
       "artifactName": "Prime-X-Cybercore-Setup-${version}.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

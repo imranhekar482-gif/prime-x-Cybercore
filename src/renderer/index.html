@@ -12,25 +12,37 @@
 </head>
 <body>
   <div id="app-shell">
-    <!-- Top Chrome-Style Titlebar -->
+    <!-- Top Chrome-Style Titlebar (No version badge on top) -->
     <header id="titlebar">
       <div class="titlebar-left">
         <div class="brand">
           <span class="brand-icon" aria-hidden="true">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="10.8" fill="#0a101f"/>
-              <path d="M12 1.2A10.8 10.8 0 0 1 21.35 6.6H12A5.4 5.4 0 0 0 7.32 9.3L3.46 2.61A10.75 10.75 0 0 1 12 1.2Z" fill="#22d3ee"/>
-              <path d="M21.35 6.6A10.8 10.8 0 0 1 12 22.8L16.68 14.7A5.4 5.4 0 0 0 17.4 12C17.4 10.01 16.33 8.27 14.74 7.34L21.35 6.6Z" fill="#6366f1"/>
-              <path d="M12 22.8A10.8 10.8 0 0 1 3.46 2.61L8.14 10.71A5.4 5.4 0 0 0 12 17.4C13.91 17.4 15.59 16.4 16.54 14.9L12 22.8Z" fill="#10b981"/>
-              <circle cx="12" cy="12" r="5.1" fill="#0a101f"/>
-              <circle cx="12" cy="12" r="4.25" fill="url(#orbGrad)"/>
-              <path d="M9.75 9.6L14.25 14.4" stroke="#7dd3fc" stroke-width="1.65" stroke-linecap="round"/>
-              <path d="M14.25 9.6L9.75 14.4" stroke="#f8fafc" stroke-width="1.65" stroke-linecap="round"/>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="url(#cyberBg)" stroke="url(#cyberRim)" stroke-width="1.1"/>
+              <path d="M6.8 6.8L17.2 17.2" stroke="url(#blade1)" stroke-width="2.7" stroke-linecap="round"/>
+              <path d="M17.2 6.8L6.8 17.2" stroke="url(#blade2)" stroke-width="2.7" stroke-linecap="round"/>
+              <circle cx="12" cy="12" r="2.2" fill="url(#coreFlare)"/>
               <defs>
-                <linearGradient id="orbGrad" x1="8" y1="8" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#1d86db"/>
-                  <stop offset="1" stop-color="#0b2a5c"/>
+                <linearGradient id="cyberBg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#11172f"/>
+                  <stop offset="1" stop-color="#070a16"/>
                 </linearGradient>
+                <linearGradient id="cyberRim" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#22d3ee" stop-opacity="0.7"/>
+                  <stop offset="1" stop-color="#818cf8" stop-opacity="0.7"/>
+                </linearGradient>
+                <linearGradient id="blade1" x1="6.8" y1="6.8" x2="17.2" y2="17.2" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#22d3ee"/>
+                  <stop offset="1" stop-color="#3b82f6"/>
+                </linearGradient>
+                <linearGradient id="blade2" x1="6.8" y1="17.2" x2="17.2" y2="6.8" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#818cf8"/>
+                  <stop offset="1" stop-color="#c084fc"/>
+                </linearGradient>
+                <radialGradient id="coreFlare" cx="0.5" cy="0.5" r="0.5">
+                  <stop stop-color="#ffffff" stop-opacity="0.95"/>
+                  <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+                </radialGradient>
               </defs>
             </svg>
           </span>
@@ -38,7 +50,7 @@
           <span class="brand-role-pill">TM</span>
         </div>
 
-        <div class="tab-count-bar no-drag" title="Choose simultaneous tabs (Max 15)">
+        <div class="tab-count-bar no-drag" title="Open 1 to 15 simultaneous tabs">
           <span class="tab-bar-label">Tabs:</span>
           <button class="preset-btn" data-cols="1" data-rows="1">1</button>
           <button class="preset-btn" data-cols="2" data-rows="1">2</button>
@@ -49,17 +61,12 @@
           <button class="preset-btn" data-cols="5" data-rows="3">15</button>
         </div>
 
-        <button id="grid-summary-badge" class="status-badge status-badge-btn no-drag" title="Click to switch between Shared Login Session and Isolated Tabs">4 Tabs • Shared</button>
+        <button id="grid-summary-badge" class="status-badge status-badge-btn no-drag" title="Click to switch between Isolated Per-Tab Data and Shared Login Session">4 Tabs • Isolated</button>
       </div>
 
       <div class="titlebar-right no-drag">
-        <span class="cyber-watermark" title="Prime-X-Cybercore TM">Prime-X-Cybercore TM</span>
-
-        <button id="update-action-btn" class="update-pill-btn" title="Check for Online Updates">
-          <span class="update-dot"></span>
-          <span id="update-btn-label">v1.0.2</span>
-        </button>
-
+        <button id="vault-quick-btn" class="icon-text-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)">🔒</button>
+        <button id="customize-quick-btn" class="icon-text-btn" title="Customize Appearance &amp; Themes">🎨</button>
         <button id="theme-toggle-btn" class="icon-text-btn" title="Toggle Dark / Light Theme">
           <span id="theme-icon">☀</span>
         </button>
@@ -72,13 +79,20 @@
       </div>
     </header>
 
-    <!-- Clean Chrome-Style Omnibox Bar -->
+    <!-- Chrome-Style Omnibox & Navigation Toolbar -->
     <section id="global-toolbar">
       <div class="omnibox-group">
-        <span id="selected-slot-pill" class="slot-focus-pill" title="Active isolated session">Tab #1</span>
+        <div class="global-nav-btns">
+          <button id="global-back-btn" class="nav-round-btn" title="Back (Active Tab)">&#x2190;</button>
+          <button id="global-forward-btn" class="nav-round-btn" title="Forward (Active Tab)">&#x2192;</button>
+          <button id="global-reload-btn" class="nav-round-btn" title="Reload (Active Tab)">&#x21BB;</button>
+          <button id="global-home-btn" class="nav-round-btn" title="Home (Google)">&#x2302;</button>
+        </div>
+
+        <span id="selected-slot-pill" class="slot-focus-pill" title="Active tab">Tab #1</span>
 
         <form id="global-url-form" class="global-url-form">
-          <span class="google-g-badge" title="Google Search">G</span>
+          <button type="button" id="search-engine-badge" class="google-g-badge" title="Search Engine (Click to change)">G</button>
           <input
             id="global-url-input"
             type="text"
@@ -86,6 +100,7 @@
             autocomplete="off"
             spellcheck="false"
           />
+          <button type="button" id="bookmark-star-btn" class="omnibox-star-btn" title="Bookmark this tab (Ctrl+D)">☆</button>
           <button type="submit" class="go-pill-btn">Go</button>
         </form>
 
@@ -100,20 +115,33 @@
       </div>
 
       <div class="chrome-actions-group">
-        <browser-action-list id="toolbar-extension-actions" alignment="bottom left"></browser-action-list>
-        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Quick Apps">
-          <span class="google-mini-dot">G</span> Apps ▾
-        </button>
+        <div id="toolbar-extension-actions-host"></div>
         <button id="extensions-btn" class="chrome-icon-btn" title="Manage Extensions (chrome://extensions)">
-          🧩 Extensions <span id="ext-count-badge" class="mini-count">0</span>
+          🧩 <span id="ext-count-badge" class="mini-count">0</span>
         </button>
-        <button id="global-menu-btn" class="chrome-dots-btn" title="Browser Menu (Workspaces, Custom Grid, Power, Chrome Mode)">
+        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Apps (9-dot launcher)">
+          <span class="apps-nine-dot" aria-hidden="true">⋮⋮⋮</span>
+        </button>
+        <button id="global-menu-btn" class="chrome-dots-btn" title="Customize &amp; control PRIME X CYBERCORE™">
           ⋮
+          <span id="menu-update-dot" class="menu-update-dot hidden"></span>
         </button>
       </div>
     </section>
 
-    <!-- Fullscreen / Restore Banner (visible only when a tab is expanded to Fullscreen) -->
+    <!-- Chrome-Style Bookmarks Bar -->
+    <section id="bookmarks-bar" class="bookmarks-bar"></section>
+
+    <!-- Floating Find in Page Bar (Ctrl+F) -->
+    <div id="find-bar" class="find-bar hidden">
+      <input id="find-input" type="text" placeholder="Find in active tab..." autocomplete="off" spellcheck="false" />
+      <span id="find-count" class="find-count">0/0</span>
+      <button id="find-prev-btn" class="pane-btn" title="Previous match">↑</button>
+      <button id="find-next-btn" class="pane-btn" title="Next match">↓</button>
+      <button id="find-close-btn" class="pane-btn" title="Close (Esc)">✕</button>
+    </div>
+
+    <!-- Fullscreen / Restore Banner -->
     <div id="zoom-banner" class="zoom-banner hidden">
       <div class="zoom-banner-info">
         <span class="zoom-dot"></span>
@@ -136,6 +164,20 @@
         <button id="modal-close-btn" class="win-btn" aria-label="Close">&#x2715;</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Privacy PIN Lock Screen Overlay -->
+  <div id="lock-screen" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="lock-icon">🔒</div>
+      <h2>PRIME X CYBERCORE™ Locked</h2>
+      <p>Enter your secret PIN to reveal tabs and vault.</p>
+      <form id="lock-form" class="lock-form">
+        <input id="lock-pin-input" type="password" class="modal-input" placeholder="Enter PIN" autocomplete="off" />
+        <button type="submit" class="primary-sm-btn">Unlock Browser</button>
+      </form>
+      <div id="lock-error" class="lock-error"></div>
     </div>
   </div>
 

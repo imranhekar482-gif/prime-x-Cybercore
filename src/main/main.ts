@@ -196,9 +196,14 @@ function createMainWindow(): void {
   bootCoreEngine(mainWindow);
 }
 
-// Optimize Chromium renderer flags for 30+ simultaneous panes and zero extension bot timer throttling
+// Optimize Chromium engine flags for ultra-fast multi-tab & MV3 extension execution
+app.setMaxListeners(32);
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('enable-quic');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
 
 app.whenReady().then(() => {

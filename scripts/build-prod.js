@@ -65,7 +65,7 @@ esbuild.buildSync({
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  external: ['electron', 'electron-chrome-extensions'],
+  external: ['electron'],
   minify: true,
   sourcemap: false,
   legalComments: 'none',
@@ -119,7 +119,7 @@ function obfuscateFile(inPath, outPath) {
 }
 
 obfuscateFile(path.join(distMainDir, 'main.js'), path.join(distMainDir, 'main.js'));
-obfuscateFile(path.join(distMainDir, 'preload.js'), path.join(distMainDir, 'preload.js'));
+// Keep preload.js esbuild-minified (not RC4-obfuscated) so contextBridge.executeInMainWorld serializes <browser-action-list> cleanly; SHA-256 + HMAC still protects preload.js integrity.
 const obfMainCore = obfuscateFile(mainCoreTmp, mainCoreTmp);
 const obfRenderer = obfuscateFile(rendererTmp, rendererTmp);
 

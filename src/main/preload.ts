@@ -6,12 +6,17 @@ const { injectBrowserAction } = require('electron-chrome-extensions/browser-acti
 import {
   AddressTargetMode,
   AppConfigSnapshot,
+  BookmarkEntry,
   ChromeLauncherOptions,
   DownloadEntry,
   ExtensionRecord,
+  FindResultPayload,
   HistoryEntry,
   OperatorProfile,
   ProxyConfig,
+  SearchEngineId,
+  SecretFileEntry,
+  SecretNoteEntry,
   SessionMode,
   SlotBoundsPayload,
   SlotRuntimeState,
@@ -19,8 +24,6 @@ import {
   UpdateStatusPayload,
   WorkspacePreset
 } from '../shared/types';
-
-injectBrowserAction();
 
 export interface GridApi {
   getSnapshot: () => Promise<AppConfigSnapshot>;
@@ -32,6 +35,11 @@ export interface GridApi {
   quitAndInstallUpdate: () => Promise<void>;
 
   setTheme: (theme: ThemeMode) => Promise<void>;
+  setAccentColor: (color: string) => Promise<void>;
+  setShowBookmarksBar: (show: boolean) => Promise<void>;
+  setSearchEngine: (engine: SearchEngineId) => Promise<void>;
+  addBookmark: (title: string, url: string) => Promise<BookmarkEntry[]>;
+  removeBookmark: (id: string) => Promise<BookmarkEntry[]>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
   setSessionMode: (mode: SessionMode) => Promise<AppConfigSnapshot>;
@@ -59,6 +67,26 @@ export interface GridApi {
   showDownloadInFolder: (savePath: string) => Promise<void>;
   setSlotProxy: (slotId: number, proxy: ProxyConfig) => Promise<void>;
   focusSlotView: (slotId: number) => Promise<void>;
+  setSlotZoom: (slotId: number, factor: number) => Promise<number>;
+  setSlotHidden: (slotId: number, hidden: boolean) => Promise<void>;
+  findInSlot: (slotId: number, query: string, forward?: boolean, findNext?: boolean) => Promise<void>;
+  stopFindInSlot: (slotId: number) => Promise<void>;
+  slotEditCommand: (slotId: number, action: 'cut' | 'copy' | 'paste' | 'selectAll') => Promise<void>;
+  printSlot: (slotId: number) => Promise<void>;
+  toggleSlotDevTools: (slotId: number) => Promise<void>;
+  translateSlot: (slotId: number, targetLang?: string) => Promise<void>;
+  captureSlotScreenshot: (slotId: number) => Promise<{ ok: boolean; path?: string }>;
+
+  setVaultPin: (pin: string) => Promise<{ hasPin: boolean }>;
+  unlockVault: (pin: string) => Promise<{ ok: boolean }>;
+  lockVault: () => Promise<void>;
+  getSecretNotes: () => Promise<SecretNoteEntry[]>;
+  upsertSecretNote: (note: { id?: string; title: string; content: string }) => Promise<SecretNoteEntry[]>;
+  deleteSecretNote: (id: string) => Promise<SecretNoteEntry[]>;
+  getSecretFiles: () => Promise<SecretFileEntry[]>;
+  importSecretFile: () => Promise<SecretFileEntry[]>;
+  exportSecretFile: (id: string, suggestedName: string) => Promise<boolean>;
+  deleteSecretFile: (id: string) => Promise<SecretFileEntry[]>;
 
   pickAndAddExtension: (target?: 'all' | number) => Promise<ExtensionRecord | null>;
   toggleExtensionEnabled: (extPath: string, enabled: boolean) => Promise<ExtensionRecord[]>;
@@ -77,6 +105,7 @@ export interface GridApi {
 
   onSlotUpdated: (callback: (state: SlotRuntimeState) => void) => () => void;
   onSlotSelected: (callback: (slotId: number) => void) => () => void;
+  onFoundInPage: (callback: (payload: FindResultPayload) => void) => () => void;
   onDownloadUpdated: (callback: (entry: DownloadEntry) => void) => () => void;
   onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => () => void;
   onUpdateStatus: (callback: (status: UpdateStatusPayload) => void) => () => void;
@@ -92,6 +121,11 @@ const api: GridApi = {
   quitAndInstallUpdate: () => ipcRenderer.invoke('updater:quitAndInstall'),
 
   setTheme: (theme) => ipcRenderer.invoke('ui:setTheme', theme),
+  setAccentColor: (color) => ipcRenderer.invoke('ui:setAccentColor', color),
+  setShowBookmarksBar: (show) => ipcRenderer.invoke('ui:setShowBookmarksBar', show),
+  setSearchEngine: (engine) => ipcRenderer.invoke('ui:setSearchEngine', engine),
+  addBookmark: (title, url) => ipcRenderer.invoke('bookmarks:add', title, url),
+  removeBookmark: (id) => ipcRenderer.invoke('bookmarks:remove', id),
   setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
   setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
   setSessionMode: (mode) => ipcRenderer.invoke('ui:setSessionMode', mode),
@@ -120,6 +154,27 @@ const api: GridApi = {
   showDownloadInFolder: (savePath) => ipcRenderer.invoke('slot:showDownloadInFolder', savePath),
   setSlotProxy: (slotId, proxy) => ipcRenderer.invoke('slot:setProxy', slotId, proxy),
   focusSlotView: (slotId) => ipcRenderer.invoke('slot:focusView', slotId),
+  setSlotZoom: (slotId, factor) => ipcRenderer.invoke('slot:setZoom', slotId, factor),
+  setSlotHidden: (slotId, hidden) => ipcRenderer.invoke('slot:setHidden', slotId, hidden),
+  findInSlot: (slotId, query, forward = true, findNext = false) =>
+    ipcRenderer.invoke('slot:find', slotId, query, forward, findNext),
+  stopFindInSlot: (slotId) => ipcRenderer.invoke('slot:stopFind', slotId),
+  slotEditCommand: (slotId, action) => ipcRenderer.invoke('slot:edit', slotId, action),
+  printSlot: (slotId) => ipcRenderer.invoke('slot:print', slotId),
+  toggleSlotDevTools: (slotId) => ipcRenderer.invoke('slot:devTools', slotId),
+  translateSlot: (slotId, targetLang = 'bn') => ipcRenderer.invoke('slot:translate', slotId, targetLang),
+  captureSlotScreenshot: (slotId) => ipcRenderer.invoke('slot:screenshot', slotId),
+
+  setVaultPin: (pin) => ipcRenderer.invoke('vault:setPin', pin),
+  unlockVault: (pin) => ipcRenderer.invoke('vault:unlock', pin),
+  lockVault: () => ipcRenderer.invoke('vault:lock'),
+  getSecretNotes: () => ipcRenderer.invoke('vault:getNotes'),
+  upsertSecretNote: (note) => ipcRenderer.invoke('vault:upsertNote', note),
+  deleteSecretNote: (id) => ipcRenderer.invoke('vault:deleteNote', id),
+  getSecretFiles: () => ipcRenderer.invoke('vault:getFiles'),
+  importSecretFile: () => ipcRenderer.invoke('vault:importFile'),
+  exportSecretFile: (id, suggestedName) => ipcRenderer.invoke('vault:exportFile', id, suggestedName),
+  deleteSecretFile: (id) => ipcRenderer.invoke('vault:deleteFile', id),
 
   pickAndAddExtension: (target = 'all') => ipcRenderer.invoke('ext:pickAndAdd', target),
   toggleExtensionEnabled: (extPath, enabled) =>
@@ -150,6 +205,12 @@ const api: GridApi = {
     return () => ipcRenderer.removeListener('slot:selected', listener);
   },
 
+  onFoundInPage: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: FindResultPayload) => callback(payload);
+    ipcRenderer.on('slot:foundInPage', listener);
+    return () => ipcRenderer.removeListener('slot:foundInPage', listener);
+  },
+
   onDownloadUpdated: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, entry: DownloadEntry) => callback(entry);
     ipcRenderer.on('slot:downloadUpdated', listener);
@@ -172,3 +233,9 @@ const api: GridApi = {
 };
 
 contextBridge.exposeInMainWorld('gridApi', api);
+
+try {
+  injectBrowserAction();
+} catch (err) {
+  console.error('[preload] injectBrowserAction failed:', err);
+}

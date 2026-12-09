@@ -3,12 +3,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   AddressTargetMode,
+  BookmarkEntry,
   DownloadEntry,
   ExtensionRecord,
   HistoryEntry,
   OperatorProfile,
   ProxyConfig,
   QuickLink,
+  SearchEngineId,
   SessionMode,
   SlotPersistedData,
   ThemeMode,
@@ -17,17 +19,22 @@ import {
 
 export interface PersistedStoreSchema {
   theme: ThemeMode;
+  accentColor: string;
+  showBookmarksBar: boolean;
+  searchEngine: SearchEngineId;
   cols: number;
   rows: number;
   selectedSlotId: number;
   addressMode: AddressTargetMode;
   sessionMode: SessionMode;
+  sessionModeExplicit?: boolean;
   developerMode: boolean;
   activeOperatorId: string;
   operators: OperatorProfile[];
   presets: WorkspacePreset[];
   extensions: ExtensionRecord[];
   quickLinks: QuickLink[];
+  bookmarks: BookmarkEntry[];
   slots: Record<number, SlotPersistedData>;
 }
 
@@ -47,7 +54,21 @@ const DEFAULT_QUICK_LINKS: QuickLink[] = [
   { id: 'youtube', label: 'YouTube', url: 'https://www.youtube.com', color: '#FF0000' },
   { id: 'drive', label: 'Drive', url: 'https://drive.google.com', color: '#34A853' },
   { id: 'maps', label: 'Maps', url: 'https://maps.google.com', color: '#FBBC05' },
-  { id: 'docs', label: 'Docs', url: 'https://docs.google.com', color: '#4285F4' }
+  { id: 'docs', label: 'Docs', url: 'https://docs.google.com', color: '#4285F4' },
+  { id: 'sheets', label: 'Sheets', url: 'https://sheets.google.com', color: '#0F9D58' },
+  { id: 'calendar', label: 'Calendar', url: 'https://calendar.google.com', color: '#1A73E8' },
+  { id: 'meet', label: 'Meet', url: 'https://meet.google.com', color: '#00897B' },
+  { id: 'translate', label: 'Translate', url: 'https://translate.google.com', color: '#4285F4' },
+  { id: 'photos', label: 'Photos', url: 'https://photos.google.com', color: '#F4B400' },
+  { id: 'gemini', label: 'Gemini', url: 'https://gemini.google.com', color: '#8E24AA' }
+];
+
+const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
+  { id: 'bm-google', title: 'Google', url: 'https://www.google.com', createdAt: 1 },
+  { id: 'bm-youtube', title: 'YouTube', url: 'https://www.youtube.com', createdAt: 2 },
+  { id: 'bm-gmail', title: 'Gmail', url: 'https://mail.google.com', createdAt: 3 },
+  { id: 'bm-translate', title: 'Translate', url: 'https://translate.google.com', createdAt: 4 },
+  { id: 'bm-drive', title: 'Drive', url: 'https://drive.google.com', createdAt: 5 }
 ];
 
 const DEFAULT_OPERATORS: OperatorProfile[] = [
@@ -92,17 +113,22 @@ export class AppStore {
   private getDefaultData(): PersistedStoreSchema {
     return {
       theme: 'dark',
+      accentColor: '#38bdf8',
+      showBookmarksBar: true,
+      searchEngine: 'google',
       cols: 2,
       rows: 2,
       selectedSlotId: 1,
       addressMode: 'selected',
-      sessionMode: 'shared',
+      sessionMode: 'isolated',
+      sessionModeExplicit: false,
       developerMode: true,
       activeOperatorId: 'op-1',
       operators: DEFAULT_OPERATORS.map((op) => ({ ...op })),
       presets: [],
       extensions: [],
       quickLinks: DEFAULT_QUICK_LINKS.map((l) => ({ ...l })),
+      bookmarks: DEFAULT_BOOKMARKS.map((b) => ({ ...b })),
       slots: {}
     };
   }
@@ -132,16 +158,29 @@ export class AppStore {
         cols,
         rows,
         selectedSlotId,
-        sessionMode: parsed.sessionMode === 'isolated' ? 'isolated' : 'shared',
+        sessionMode:
+          parsed.sessionModeExplicit && parsed.sessionMode === 'shared' ? 'shared' : 'isolated',
+        sessionModeExplicit: Boolean(parsed.sessionModeExplicit),
         developerMode: typeof parsed.developerMode === 'boolean' ? parsed.developerMode : true,
         operators: Array.isArray(parsed.operators) && parsed.operators.length > 0
           ? parsed.operators.slice(0, 5)
           : defaults.operators,
         presets: Array.isArray(parsed.presets) ? parsed.presets : [],
         extensions: Array.isArray(parsed.extensions) ? parsed.extensions : [],
-        quickLinks: Array.isArray(parsed.quickLinks) && parsed.quickLinks.length > 0
+        quickLinks: Array.isArray(parsed.quickLinks) && parsed.quickLinks.length >= 12
           ? parsed.quickLinks
           : defaults.quickLinks,
+        bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : defaults.bookmarks,
+        accentColor: typeof parsed.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.accentColor)
+          ? parsed.accentColor
+          : defaults.accentColor,
+        showBookmarksBar: typeof parsed.showBookmarksBar === 'boolean' ? parsed.showBookmarksBar : true,
+        searchEngine:
+          parsed.searchEngine === 'duckduckgo' ||
+          parsed.searchEngine === 'bing' ||
+          parsed.searchEngine === 'brave'
+            ? parsed.searchEngine
+            : 'google',
         slots: parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {}
       };
     } catch (err) {
@@ -182,6 +221,47 @@ export class AppStore {
     this.scheduleSave();
   }
 
+  public setAccentColor(color: string): void {
+    if (/^#[0-9a-f]{6}$/i.test(color)) {
+      this.data.accentColor = color;
+      this.scheduleSave();
+    }
+  }
+
+  public setShowBookmarksBar(show: boolean): void {
+    this.data.showBookmarksBar = show;
+    this.scheduleSave();
+  }
+
+  public setSearchEngine(engine: SearchEngineId): void {
+    this.data.searchEngine = engine;
+    this.scheduleSave();
+  }
+
+  public addBookmark(title: string, url: string): BookmarkEntry[] {
+    const cleanUrl = url.trim();
+    if (!cleanUrl) return this.data.bookmarks;
+    const existing = this.data.bookmarks.find((b) => b.url === cleanUrl);
+    if (existing) {
+      existing.title = title.trim() || existing.title;
+    } else {
+      this.data.bookmarks.push({
+        id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: title.trim() || cleanUrl,
+        url: cleanUrl,
+        createdAt: Date.now()
+      });
+    }
+    this.scheduleSave();
+    return [...this.data.bookmarks];
+  }
+
+  public removeBookmark(id: string): BookmarkEntry[] {
+    this.data.bookmarks = this.data.bookmarks.filter((b) => b.id !== id);
+    this.scheduleSave();
+    return [...this.data.bookmarks];
+  }
+
   public setGridDimensions(cols: number, rows: number): void {
     this.data.cols = cols;
     this.data.rows = rows;
@@ -200,6 +280,7 @@ export class AppStore {
 
   public setSessionMode(mode: SessionMode): void {
     this.data.sessionMode = mode;
+    this.data.sessionModeExplicit = true;
     this.scheduleSave();
   }
 
