@@ -54,11 +54,10 @@ const chromeTabStrip = document.getElementById('chrome-tab-strip') as HTMLDivEle
 const newTabBtn = document.getElementById('new-tab-btn') as HTMLButtonElement;
 const askGeminiBtn = document.getElementById('ask-gemini-btn') as HTMLButtonElement;
 const targetModeGroup = document.getElementById('target-mode-group') as HTMLDivElement;
-const gridSummaryBadge = document.getElementById('grid-summary-badge') as HTMLButtonElement;
+const gridExitPill = document.getElementById('grid-exit-pill') as HTMLButtonElement;
+const gridExitLabel = document.getElementById('grid-exit-label') as HTMLSpanElement;
 const vaultQuickBtn = document.getElementById('vault-quick-btn') as HTMLButtonElement;
-const customizeQuickBtn = document.getElementById('customize-quick-btn') as HTMLButtonElement;
-const themeToggleBtn = document.getElementById('theme-toggle-btn') as HTMLButtonElement;
-const themeIcon = document.getElementById('theme-icon') as HTMLSpanElement;
+const accountQuickBtn = document.getElementById('account-quick-btn') as HTMLButtonElement;
 const winMinBtn = document.getElementById('win-min-btn') as HTMLButtonElement;
 const winMaxBtn = document.getElementById('win-max-btn') as HTMLButtonElement;
 const winCloseBtn = document.getElementById('win-close-btn') as HTMLButtonElement;
@@ -307,8 +306,6 @@ function createGlobeIconSpan(): HTMLSpanElement {
 
 function applyTheme(theme: ThemeMode, accentColor?: string): void {
   document.documentElement.setAttribute('data-theme', theme);
-  themeIcon.innerHTML = uiIcon(theme === 'light' ? 'moon' : 'sun', 14);
-  themeToggleBtn.title = theme === 'light' ? 'Switch to Obsidian Dark' : 'Switch to Chrome Light';
   const accent = accentColor || state?.accentColor;
   if (accent && /^#[0-9a-f]{6}$/i.test(accent)) {
     document.documentElement.style.setProperty('--accent', accent);
@@ -397,24 +394,16 @@ function syncToolbarExtensionActions(): void {
 
 function updateGlobalHeaderUI(): void {
   const isSingleMode = state.cols === 1 && state.rows === 1;
-  const total = isSingleMode ? getVisibleSlotIds().length : state.cols * state.rows;
-  const modeLabel = state.sessionMode === 'isolated' ? 'Isolated' : 'Shared';
-  gridSummaryBadge.textContent = modeLabel;
-  gridSummaryBadge.title =
-    state.sessionMode === 'shared'
-      ? `${total} tabs sharing one login session. Click to isolate each tab.`
-      : `${total} isolated tabs (separate cookies & extension data). Click to share login.`;
   extCountBadge.textContent = String(state.extensions.length);
+
+  gridExitPill.classList.toggle('hidden', isSingleMode);
+  if (!isSingleMode) {
+    gridExitLabel.textContent = `Grid ${state.cols}×${state.rows}`;
+  }
 
   targetModeGroup.classList.toggle('hidden', isSingleMode);
   selectedSlotPill.classList.toggle('hidden', isSingleMode);
   selectedSlotPill.textContent = `Tab #${state.selectedSlotId}`;
-
-  document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
-    const c = Number(btn.dataset.cols);
-    const r = Number(btn.dataset.rows);
-    btn.classList.toggle('active', c === state.cols && r === state.rows);
-  });
 
   modeSelectedBtn.classList.toggle('active', state.addressMode === 'selected');
   modeAllBtn.classList.toggle('active', state.addressMode === 'all');
@@ -908,7 +897,7 @@ function closeFindBar(): void {
 }
 
 function openCustomizeModal(): void {
-  openModal('Customize PRIME X CYBERCORE™', (body) => {
+  openModal('Customize Browser', (body) => {
     const label1 = document.createElement('div');
     label1.className = 'list-card-title';
     label1.textContent = 'Browser Theme';
@@ -2367,14 +2356,8 @@ function bindEvents(): void {
   winCloseBtn.addEventListener('click', () => void api.closeWindow());
 
   vaultQuickBtn.addEventListener('click', () => void openSecretVaultModal('files'));
-  customizeQuickBtn.addEventListener('click', () => openCustomizeModal());
-
-  themeToggleBtn.addEventListener('click', () => {
-    const nextTheme: ThemeMode = state.theme === 'light' ? 'dark' : 'light';
-    state.theme = nextTheme;
-    applyTheme(nextTheme, state.accentColor);
-    void api.setTheme(nextTheme);
-  });
+  gridExitPill.addEventListener('click', () => void applyGridDimensions(1, 1));
+  accountQuickBtn.addEventListener('click', () => void api.openFloatingPopup('account', 48, 76));
 
   newTabBtn.addEventListener('click', async () => {
     const beforeLen = state.openTabIds.length;
@@ -2466,18 +2449,9 @@ function bindEvents(): void {
     updateGlobalHeaderUI();
   });
 
-  document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cols = Number(btn.dataset.cols);
-      const rows = Number(btn.dataset.rows);
-      void applyGridDimensions(cols, rows);
-    });
-  });
-
-  gridSummaryBadge.addEventListener('click', () => void toggleSessionMode());
-  googleAppsBtn.addEventListener('click', () => openGoogleAppsModal());
+  googleAppsBtn.addEventListener('click', () => void api.openFloatingPopup('apps', 80, 76));
   extensionsBtn.addEventListener('click', () => void openManageExtensionsModal(state.selectedSlotId));
-  globalMenuBtn.addEventListener('click', () => openGlobalChromeMenu());
+  globalMenuBtn.addEventListener('click', () => void api.openFloatingPopup('menu', 12, 76));
   exitZoomBtn.addEventListener('click', () => void toggleZoom(null));
 
   modalCloseBtn.addEventListener('click', closeModal);
@@ -2592,6 +2566,30 @@ function bindEvents(): void {
 
   api.onOpenGeminiPanel(() => {
     toggleGeminiPanel(true);
+  });
+
+  api.onSnapshotRefresh(async () => {
+    state = await api.getSnapshot();
+    updateGlobalHeaderUI();
+    rebuildGrid();
+  });
+
+  api.onOpenModalKind((kind) => {
+    if (kind === 'vault') void openSecretVaultModal('files');
+    else if (kind === 'history') void openSlotHistoryModal(state.selectedSlotId);
+    else if (kind === 'downloads') void openSlotDownloadsModal(state.selectedSlotId);
+    else if (kind === 'bookmarks') openBookmarksModal();
+    else if (kind === 'extensions') void openManageExtensionsModal(state.selectedSlotId);
+    else if (kind === 'customize') openCustomizeModal();
+    else if (kind === 'customGrid') openCustomGridModal();
+    else if (kind === 'chromeGrid') openChromeModeModal();
+    else if (kind === 'proxy') openSlotProxyModal(state.selectedSlotId);
+    else if (kind === 'workspaces') openWorkspacesModal();
+    else if (kind === 'settings') openSettingsAboutModal();
+  });
+
+  api.onTriggerAction((action) => {
+    if (action === 'find') openFindBar();
   });
 
   api.onSlotSelected((slotId) => {

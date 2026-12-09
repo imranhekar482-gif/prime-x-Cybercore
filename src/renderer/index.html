@@ -57,21 +57,15 @@
       </div>
 
       <div class="titlebar-right no-drag">
-        <button id="ask-gemini-btn" class="ask-gemini-btn" title="Open Gemini Online (gemini.google.com)">
+        <button id="grid-exit-pill" class="grid-exit-pill hidden" title="Return to Chrome Single-Tab View">
+          <span id="grid-exit-label">Grid 2×2</span>
+          <span>×</span>
+        </button>
+
+        <button id="ask-gemini-btn" class="ask-gemini-btn" title="Open Gemini Side Panel">
           <svg class="ui-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
           <span>Ask Gemini</span>
         </button>
-
-        <div class="tab-count-bar" title="Switch between Chrome Single View (1) and Multi-Tab Split Grid (2-15)">
-          <span class="tab-bar-label">Grid:</span>
-          <button class="preset-btn" data-cols="1" data-rows="1" title="Chrome Single Tab Mode">1</button>
-          <button class="preset-btn" data-cols="2" data-rows="1">2</button>
-          <button class="preset-btn" data-cols="2" data-rows="2">4</button>
-          <button class="preset-btn" data-cols="5" data-rows="1">5</button>
-          <button class="preset-btn" data-cols="4" data-rows="2">8</button>
-          <button class="preset-btn" data-cols="5" data-rows="2">10</button>
-          <button class="preset-btn" data-cols="5" data-rows="3">15</button>
-        </div>
 
         <div class="win-controls">
           <button id="win-min-btn" class="win-btn" title="Minimize" aria-label="Minimize">&#x2013;</button>
@@ -134,18 +128,10 @@
         <button id="vault-quick-btn" class="nav-round-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)" aria-label="Secret Vault">
           <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </button>
-        <button id="customize-quick-btn" class="nav-round-btn" title="Customize Appearance &amp; Themes" aria-label="Customize Appearance">
-          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-        </button>
-        <button id="theme-toggle-btn" class="nav-round-btn" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
-          <span id="theme-icon" class="svg-wrap">
-            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          </span>
-        </button>
         <button id="google-apps-btn" class="nav-round-btn" title="Google Apps" aria-label="Google Apps">
           <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
         </button>
-        <button id="grid-summary-badge" class="status-badge status-badge-btn" title="Session Mode (Isolated Per-Tab vs Shared Login)">Isolated</button>
+        <button id="account-quick-btn" class="chrome-avatar-btn" title="Google Account &amp; Session" aria-label="Google Account">P</button>
         <button id="global-menu-btn" class="chrome-dots-btn" title="Customize &amp; control PRIME X CYBERCORE™" aria-label="Browser Menu">
           <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           <span id="menu-update-dot" class="menu-update-dot hidden"></span>

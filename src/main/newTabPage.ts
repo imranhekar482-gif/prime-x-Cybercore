@@ -1,4 +1,5 @@
 import { AppStore } from './store';
+import { getGoogleAppSvg } from './googleIcons';
 
 function escAttr(str: string): string {
   return String(str || '')
@@ -55,7 +56,11 @@ export function renderNewTabHtml(store: AppStore): string {
   const data = store.getState();
   const pal = resolveNewTabPalette(data.theme, data.accentColor);
   const shortcutsJson = JSON.stringify(data.newTabShortcuts || []).replace(/</g, '\\u003c');
-  const quickLinksJson = JSON.stringify(data.quickLinks || []).replace(/</g, '\\u003c');
+  const quickLinksWithIcons = (data.quickLinks || []).map((q) => ({
+    ...q,
+    svg: getGoogleAppSvg(q.id, q.label, q.color)
+  }));
+  const quickLinksJson = JSON.stringify(quickLinksWithIcons).replace(/</g, '\\u003c');
   const searchEngine = data.searchEngine || 'google';
   const sessionMode = data.sessionMode || 'isolated';
 
@@ -404,7 +409,7 @@ export function renderNewTabHtml(store: AppStore): string {
 
   <button id="customize-btn" class="customize-btn" type="button">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-    <span>Customize Chrome</span>
+    <span>Customize Browser</span>
   </button>
 
   <div id="shortcut-dialog" class="dialog-backdrop">
@@ -485,13 +490,13 @@ export function renderNewTabHtml(store: AppStore): string {
   quickLinks.forEach((item, idx) => {
     const cell = document.createElement('div');
     cell.className = 'app-cell';
-    const dot = document.createElement('span');
-    dot.className = 'app-dot';
-    dot.style.background = item.color || '#1a73e8';
-    dot.textContent = (item.label || 'G')[0].toUpperCase();
+    const iconBox = document.createElement('span');
+    iconBox.className = 'app-dot';
+    iconBox.style.background = 'transparent';
+    iconBox.innerHTML = item.svg || '';
     const lbl = document.createElement('span');
     lbl.textContent = item.label;
-    cell.append(dot, lbl);
+    cell.append(iconBox, lbl);
     cell.addEventListener('click', () => { location.href = item.url; });
     (idx < 9 ? favGrid : moreGrid).appendChild(cell);
   });

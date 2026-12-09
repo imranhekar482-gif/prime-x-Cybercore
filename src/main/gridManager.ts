@@ -465,6 +465,9 @@ export class GridManager {
     };
     this.slots.set(slotId, slot);
     const ses = this.getSlotSession(slotId);
+    ses.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
+    );
     this.attachCyberProtocolToSession(ses);
     this.ensureExtensionBridge(ses);
     return slot;
@@ -761,6 +764,9 @@ export class GridManager {
     }
 
     const ses = this.getSlotSession(slotId);
+    ses.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
+    );
     this.attachCyberProtocolToSession(ses);
     this.attachDownloadHandler(slotId, ses);
 
@@ -851,18 +857,23 @@ export class GridManager {
       menu.popup({ window: this.win });
     });
 
-    wc.on('did-start-loading', () => {
-      slot.state.isLoading = true;
-      slot.state.lastError = undefined;
-      this.emitSlotUpdate(slotId);
+    wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame && !isInPlace) {
+        slot.state.isLoading = true;
+        slot.state.lastError = undefined;
+        this.emitSlotUpdate(slotId);
+      }
     });
 
-    wc.on('did-stop-loading', () => {
+    const markLoaded = () => {
       slot.state.isLoading = false;
       slot.state.canGoBack = wc.navigationHistory.canGoBack();
       slot.state.canGoForward = wc.navigationHistory.canGoForward();
       this.emitSlotUpdate(slotId);
-    });
+    };
+
+    wc.on('did-finish-load', markLoaded);
+    wc.on('did-stop-loading', markLoaded);
 
     const recordNavigation = (navUrl: string) => {
       if (!navUrl || navUrl === 'about:blank') return;

@@ -66,6 +66,10 @@
       {
         "from": "build/icon.ico",
         "to": "build/icon.ico"
+      },
+      {
+        "from": "build/cybercore-v2.ico",
+        "to": "build/cybercore-v2.ico"
       }
     ],
     "win": {

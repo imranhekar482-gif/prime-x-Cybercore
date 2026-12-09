@@ -48,6 +48,8 @@ export interface GridApi {
   updateNewTabShortcut: (id: string, title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
   removeNewTabShortcut: (id: string) => Promise<NewTabShortcut[]>;
   reloadGeminiPanel: () => Promise<void>;
+  openFloatingPopup: (kind: 'menu' | 'apps' | 'account', rightOffset?: number, topOffset?: number) => Promise<void>;
+  popupExec: (payload: { cmd: string; arg?: unknown }) => Promise<{ ok: boolean }>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
   setSessionMode: (mode: SessionMode) => Promise<AppConfigSnapshot>;
@@ -124,6 +126,9 @@ export interface GridApi {
   onShortcutsUpdated: (callback: (shortcuts: NewTabShortcut[]) => void) => () => void;
   onOpenCustomize: (callback: () => void) => () => void;
   onOpenGeminiPanel: (callback: () => void) => () => void;
+  onSnapshotRefresh: (callback: () => void) => () => void;
+  onOpenModalKind: (callback: (kind: string) => void) => () => void;
+  onTriggerAction: (callback: (action: string) => void) => () => void;
 }
 
 const api: GridApi = {
@@ -147,6 +152,9 @@ const api: GridApi = {
   updateNewTabShortcut: (id, title, url, icon) => ipcRenderer.invoke('shortcuts:update', id, title, url, icon),
   removeNewTabShortcut: (id) => ipcRenderer.invoke('shortcuts:remove', id),
   reloadGeminiPanel: () => ipcRenderer.invoke('gemini:reload'),
+  openFloatingPopup: (kind, rightOffset = 12, topOffset = 76) =>
+    ipcRenderer.invoke('popup:open', kind, rightOffset, topOffset),
+  popupExec: (payload) => ipcRenderer.invoke('popup:exec', payload),
   setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
   setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
   setSessionMode: (mode) => ipcRenderer.invoke('ui:setSessionMode', mode),
@@ -269,6 +277,24 @@ const api: GridApi = {
     const listener = () => callback();
     ipcRenderer.on('ui:openGeminiPanel', listener);
     return () => ipcRenderer.removeListener('ui:openGeminiPanel', listener);
+  },
+
+  onSnapshotRefresh: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('ui:snapshotRefresh', listener);
+    return () => ipcRenderer.removeListener('ui:snapshotRefresh', listener);
+  },
+
+  onOpenModalKind: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, kind: string) => callback(kind);
+    ipcRenderer.on('ui:openModalKind', listener);
+    return () => ipcRenderer.removeListener('ui:openModalKind', listener);
+  },
+
+  onTriggerAction: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, action: string) => callback(action);
+    ipcRenderer.on('ui:triggerAction', listener);
+    return () => ipcRenderer.removeListener('ui:triggerAction', listener);
   }
 };
 

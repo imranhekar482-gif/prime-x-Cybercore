@@ -15,6 +15,7 @@ import {
   ThemeMode,
   WorkspacePreset
 } from '../shared/types';
+import { FloatingPopupController, PopupKind } from './floatingPopup';
 import { GridManager, MAX_SLOTS } from './gridManager';
 import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
@@ -23,6 +24,7 @@ let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let gridManager: GridManager;
 let secretVault: SecretVaultStore;
+let floatingPopup: FloatingPopupController;
 let isLocked = false;
 let handlersRegistered = false;
 
@@ -119,6 +121,90 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('gemini:reload', () => {
     gridManager.reloadGeminiPanel();
+  });
+
+  ipcMain.handle('popup:open', (_e, kind: PopupKind, rightOffset = 12, topOffset = 76) => {
+    floatingPopup.toggle(kind, rightOffset, topOffset);
+  });
+
+  ipcMain.handle('popup:exec', async (event, payload: { cmd: string; arg?: unknown }) => {
+    const popupWc = floatingPopup.getWebContents();
+    if (!popupWc || event.sender !== popupWc) {
+      return { ok: false };
+    }
+    const slotId = store.getState().selectedSlotId || 1;
+    const { cmd, arg } = payload || {};
+
+    if (cmd === 'close') {
+      floatingPopup.close();
+    } else if (cmd === 'newTab') {
+      floatingPopup.close();
+      await gridManager.createNewTab('cybercore://newtab');
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'navigate' && typeof arg === 'string') {
+      floatingPopup.close();
+      await gridManager.navigateSlot(slotId, arg);
+    } else if (cmd === 'toggleSession') {
+      const next = gridManager.getSessionMode() === 'shared' ? 'isolated' : 'shared';
+      await gridManager.setSessionMode(next);
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+      floatingPopup.open('menu');
+    } else if (cmd === 'toggleHide') {
+      const cur = gridManager.ensureSlotRecord(slotId).state.isHidden;
+      gridManager.setSlotHidden(slotId, !cur);
+      floatingPopup.close();
+    } else if (cmd === 'clearTabData') {
+      await gridManager.clearSlotData(slotId);
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'grid' && typeof arg === 'string') {
+      const [cStr, rStr] = arg.split('x');
+      const cols = Math.max(1, Math.min(15, Number(cStr) || 1));
+      const rows = Math.max(1, Math.min(15, Number(rStr) || 1));
+      if (cols * rows <= MAX_SLOTS) {
+        store.setGridDimensions(cols, rows);
+        if (store.getState().selectedSlotId > cols * rows) {
+          store.setSelectedSlotId(1);
+        }
+        gridManager.setZoomedSlot(null);
+      }
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'zoom' && typeof arg === 'number') {
+      const cur = gridManager.ensureSlotRecord(slotId).state.zoomFactor || 1;
+      gridManager.setSlotZoom(slotId, cur + arg);
+      floatingPopup.open('menu');
+    } else if (cmd === 'fullscreen') {
+      floatingPopup.close();
+      const next = gridManager.getZoomedSlotId() === slotId ? null : slotId;
+      gridManager.setZoomedSlot(next);
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'print') {
+      floatingPopup.close();
+      gridManager.printSlot(slotId);
+    } else if (cmd === 'translate') {
+      floatingPopup.close();
+      await gridManager.translateSlot(slotId, 'bn');
+    } else if (cmd === 'devTools') {
+      floatingPopup.close();
+      gridManager.toggleSlotDevTools(slotId);
+    } else if (cmd === 'screenshot') {
+      floatingPopup.close();
+      await gridManager.captureSlotScreenshot(slotId);
+    } else if (cmd === 'find') {
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:triggerAction', 'find');
+    } else if (cmd === 'openGemini') {
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:openGeminiPanel');
+    } else if (cmd === 'modal' && typeof arg === 'string') {
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:openModalKind', arg);
+    } else if (cmd === 'exit') {
+      floatingPopup.close();
+      mainWindow?.close();
+    }
+    return { ok: true };
   });
 
   ipcMain.handle('shortcuts:remove', (_e, id: string) => {
@@ -486,6 +572,7 @@ export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   secretVault = new SecretVaultStore();
   isLocked = secretVault.hasPin();
   gridManager = new GridManager(win, store);
+  floatingPopup = new FloatingPopupController(win, store, gridManager);
   if (isLocked) {
     gridManager.setOverlayActive(true);
   }
@@ -493,6 +580,7 @@ export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   registerCoreIpcHandlers();
 
   win.on('closed', () => {
+    floatingPopup.close();
     store.flushSync();
     gridManager.destroyAll();
     mainWindow = null;

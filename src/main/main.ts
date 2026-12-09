@@ -196,16 +196,21 @@ function createMainWindow(): void {
   bootCoreEngine(mainWindow);
 }
 
-// Optimize Chromium engine flags for ultra-fast multi-tab & MV3 extension execution
+// Clean Chrome 144 User-Agent & media/GPU acceleration flags for smooth video & extension sites (TikTok, YouTube, Finora)
+const CHROME_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
+app.userAgentFallback = CHROME_USER_AGENT;
 app.setMaxListeners(32);
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('enable-quic');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer,NetworkService');
+app.commandLine.appendSwitch(
+  'enable-features',
+  'SharedArrayBuffer,NetworkService,PlatformHEVCDecoderSupport,CanvasOopRasterization'
+);
 
 app.whenReady().then(() => {
   security = new SecurityVaultManager();
