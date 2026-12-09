@@ -26,47 +26,65 @@ function broadcastStatus(win: BrowserWindow | null, next: UpdateStatusPayload): 
   }
 }
 
+export function getUpdateStatus(): UpdateStatusPayload {
+  return { ...currentStatus };
+}
+
+export async function checkForUpdatesNow(getWindow: () => BrowserWindow | null): Promise<UpdateStatusPayload> {
+  if (!app.isPackaged) {
+    broadcastStatus(getWindow(), {
+      state: 'up-to-date',
+      currentVersion: app.getVersion(),
+      message: 'Running in dev mode'
+    });
+    return currentStatus;
+  }
+
+  if (!isFeedConfigured()) {
+    broadcastStatus(getWindow(), {
+      state: 'unconfigured',
+      currentVersion: app.getVersion(),
+      message: 'Set UPDATE_CONFIG.feedUrl in src/shared/updateConfig.ts to enable OTA updates.'
+    });
+    return currentStatus;
+  }
+
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
+    broadcastStatus(getWindow(), {
+      state: 'error',
+      currentVersion: app.getVersion(),
+      message: err instanceof Error ? err.message : String(err)
+    });
+  }
+  return currentStatus;
+}
+
+export function quitAndInstallNow(): void {
+  if (currentStatus.state === 'downloaded') {
+    autoUpdater.quitAndInstall(false, true);
+  }
+}
+
 export function setupAutoUpdater(getWindow: () => BrowserWindow | null): void {
   if (updaterInitialized) return;
   updaterInitialized = true;
 
+  (globalThis as unknown as Record<string, unknown>).__cybercoreUpdaterBridge = {
+    getStatus: () => getUpdateStatus(),
+    check: () => checkForUpdatesNow(getWindow),
+    install: () => quitAndInstallNow()
+  };
+
   ipcMain.handle('updater:getStatus', () => currentStatus);
 
   ipcMain.handle('updater:check', async () => {
-    if (!app.isPackaged) {
-      broadcastStatus(getWindow(), {
-        state: 'up-to-date',
-        currentVersion: app.getVersion(),
-        message: 'Running in dev mode'
-      });
-      return currentStatus;
-    }
-
-    if (!isFeedConfigured()) {
-      broadcastStatus(getWindow(), {
-        state: 'unconfigured',
-        currentVersion: app.getVersion(),
-        message: 'Set UPDATE_CONFIG.feedUrl in src/shared/updateConfig.ts to enable OTA updates.'
-      });
-      return currentStatus;
-    }
-
-    try {
-      await autoUpdater.checkForUpdates();
-    } catch (err) {
-      broadcastStatus(getWindow(), {
-        state: 'error',
-        currentVersion: app.getVersion(),
-        message: err instanceof Error ? err.message : String(err)
-      });
-    }
-    return currentStatus;
+    return await checkForUpdatesNow(getWindow);
   });
 
   ipcMain.handle('updater:quitAndInstall', () => {
-    if (currentStatus.state === 'downloaded') {
-      autoUpdater.quitAndInstall(false, true);
-    }
+    quitAndInstallNow();
   });
 
   if (!app.isPackaged || !isFeedConfigured()) {

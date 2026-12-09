@@ -11,11 +11,13 @@ import {
   SearchEngineId,
   SessionMode,
   SidePanelBoundsPayload,
+  SidePanelMode,
   SlotBoundsPayload,
   ThemeMode,
   WorkspacePreset
 } from '../shared/types';
 import { FloatingPopupController, PopupKind } from './floatingPopup';
+import { GithubVaultService } from './githubVault';
 import { GridManager, MAX_SLOTS } from './gridManager';
 import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
@@ -24,6 +26,7 @@ let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let gridManager: GridManager;
 let secretVault: SecretVaultStore;
+let githubVault: GithubVaultService;
 let floatingPopup: FloatingPopupController;
 let isLocked = false;
 let handlersRegistered = false;
@@ -47,6 +50,10 @@ function buildSnapshot(): AppConfigSnapshot {
     theme: data.theme,
     accentColor: data.accentColor,
     showBookmarksBar: data.showBookmarksBar,
+    showShortcuts: data.showShortcuts !== false,
+    shortcutsCompact: Boolean(data.shortcutsCompact),
+    voicePermissionsAllowed: data.voicePermissionsAllowed !== false,
+    githubVaultConnected: Boolean(githubVault?.getPublicConfig().connected),
     searchEngine: data.searchEngine,
     hasPin: secretVault.hasPin(),
     isLocked,
@@ -141,6 +148,20 @@ function registerCoreIpcHandlers(): void {
       floatingPopup.close();
       await gridManager.createNewTab('cybercore://newtab');
       mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'openIncognito') {
+      floatingPopup.close();
+      gridManager.openIncognitoWindow();
+    } else if (cmd === 'openCustomize') {
+      floatingPopup.close();
+      gridManager.setSidePanelMode('customize');
+      mainWindow?.webContents.send('ui:openSidePanel', { mode: 'customize' });
+    } else if (cmd === 'extPopup' && typeof arg === 'string') {
+      floatingPopup.close();
+      await gridManager.openExtensionPopup(slotId, arg, false);
+    } else if (cmd === 'extPin' && typeof arg === 'string') {
+      store.toggleExtensionPin(arg);
+      mainWindow?.webContents.send('ui:configRefresh');
+      floatingPopup.open('extensions');
     } else if (cmd === 'navigate' && typeof arg === 'string') {
       floatingPopup.close();
       await gridManager.navigateSlot(slotId, arg);
@@ -196,13 +217,14 @@ function registerCoreIpcHandlers(): void {
       mainWindow?.webContents.send('ui:triggerAction', 'find');
     } else if (cmd === 'openGemini') {
       floatingPopup.close();
-      mainWindow?.webContents.send('ui:openGeminiPanel');
+      gridManager.setSidePanelMode('gemini');
+      mainWindow?.webContents.send('ui:openSidePanel', { mode: 'gemini' });
     } else if (cmd === 'modal' && typeof arg === 'string') {
       floatingPopup.close();
       mainWindow?.webContents.send('ui:openModalKind', arg);
     } else if (cmd === 'exit') {
       floatingPopup.close();
-      mainWindow?.close();
+      app.quit();
     }
     return { ok: true };
   });
@@ -241,6 +263,20 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ui:setOverlayActive', (_e, active: boolean) => {
     gridManager.setOverlayActive(active);
+  });
+
+  ipcMain.handle('ui:setSidePanelMode', (_e, mode: SidePanelMode) => {
+    gridManager.setSidePanelMode(mode);
+  });
+
+  ipcMain.handle('browser:openIncognito', () => {
+    gridManager.openIncognitoWindow();
+  });
+
+  ipcMain.handle('ext:togglePin', (_e, extPath: string, pinned?: boolean) => {
+    store.toggleExtensionPin(extPath, pinned);
+    mainWindow?.webContents.send('ui:configRefresh');
+    return gridManager.getExtensionStatuses();
   });
 
   ipcMain.handle('grid:setDimensions', (_e, cols: number, rows: number) => {
@@ -411,7 +447,6 @@ function registerCoreIpcHandlers(): void {
   ipcMain.handle('vault:getFiles', () => secretVault.getFiles());
   ipcMain.handle('vault:importFile', async () => {
     if (!mainWindow) return secretVault.getFiles();
-    gridManager.setOverlayActive(true);
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Add File to Encrypted Secret Vault',
       properties: ['openFile', 'multiSelections']
@@ -425,7 +460,6 @@ function registerCoreIpcHandlers(): void {
   });
   ipcMain.handle('vault:exportFile', async (_e, id: string, suggestedName: string) => {
     if (!mainWindow) return false;
-    gridManager.setOverlayActive(true);
     const res = await dialog.showSaveDialog(mainWindow, {
       title: 'Export Secret File',
       defaultPath: suggestedName
@@ -437,7 +471,6 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ext:pickAndAdd', async (_e, target: 'all' | number = 'all') => {
     if (!mainWindow) return null;
-    gridManager.setOverlayActive(true);
     const result = await dialog.showOpenDialog(mainWindow, {
       title: 'Select Unpacked Chrome Extension Folder (contains manifest.json)',
       properties: ['openDirectory']
@@ -570,8 +603,10 @@ export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   mainWindow = win;
   store = new AppStore();
   secretVault = new SecretVaultStore();
+  githubVault = new GithubVaultService(store);
   isLocked = secretVault.hasPin();
   gridManager = new GridManager(win, store);
+  gridManager.attachGithubVault(githubVault);
   floatingPopup = new FloatingPopupController(win, store, gridManager);
   if (isLocked) {
     gridManager.setOverlayActive(true);

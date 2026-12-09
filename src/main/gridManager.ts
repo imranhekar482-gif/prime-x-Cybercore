@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, Menu, MenuItemConstructorOptions, nativeImage, session, WebContentsView } from 'electron';
+import { execFile } from 'child_process';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -9,12 +10,36 @@ import {
   SearchEngineId,
   SessionMode,
   SidePanelBoundsPayload,
+  SidePanelMode,
   SlotBoundsPayload,
   SlotRuntimeState,
   WorkspacePreset
 } from '../shared/types';
 import { AppStore } from './store';
 import { renderNewTabHtml } from './newTabPage';
+import {
+  renderCustomizeSidePanelHtml,
+  renderExtensionsPageHtml,
+  renderIncognitoPageHtml,
+  renderSettingsAboutHtml
+} from './chromePages';
+import { GithubVaultService } from './githubVault';
+
+interface UpdaterBridge {
+  getStatus: () => {
+    state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'unconfigured' | 'error';
+    currentVersion: string;
+    availableVersion?: string;
+    percent?: number;
+    message?: string;
+  };
+  check: () => Promise<UpdaterBridge['getStatus'] extends () => infer R ? R : never>;
+  install: () => void;
+}
+
+function getUpdaterBridge(): UpdaterBridge | null {
+  return ((globalThis as unknown as Record<string, unknown>).__cybercoreUpdaterBridge as UpdaterBridge) || null;
+}
 
 export const MAX_SLOTS = 15;
 export const SHARED_PARTITION = 'persist:cybercore-shared';
@@ -58,6 +83,8 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
   if (searchEngine === 'duckduckgo') return `https://duckduckgo.com/?q=${q}`;
   if (searchEngine === 'bing') return `https://www.bing.com/search?q=${q}`;
   if (searchEngine === 'brave') return `https://search.brave.com/search?q=${q}`;
+  if (searchEngine === 'yahoo') return `https://search.yahoo.com/search?p=${q}`;
+  if (searchEngine === 'ecosia') return `https://www.ecosia.org/search?q=${q}`;
   return `https://www.google.com/search?q=${q}`;
 }
 
@@ -79,7 +106,32 @@ export class GridManager {
   private geminiView: WebContentsView | null = null;
   private geminiPartition: string | null = null;
   private geminiBounds: SidePanelBoundsPayload | null = null;
+  private sidePanelMode: SidePanelMode = 'gemini';
+  private sidePanelLoadedMode: SidePanelMode | null = null;
   private auxWindows = new Set<BrowserWindow>();
+  private githubVault: GithubVaultService | null = null;
+
+  public attachGithubVault(vault: GithubVaultService): void {
+    this.githubVault = vault;
+  }
+
+  public getSidePanelMode(): SidePanelMode {
+    return this.sidePanelMode;
+  }
+
+  public setSidePanelMode(mode: SidePanelMode): void {
+    const changed = this.sidePanelMode !== mode;
+    this.sidePanelMode = mode;
+    if (this.geminiView && !this.geminiView.webContents.isDestroyed()) {
+      if (mode === 'customize') {
+        void this.geminiView.webContents.loadURL('cybercore://customize').catch(() => undefined);
+        this.sidePanelLoadedMode = 'customize';
+      } else if (changed || this.sidePanelLoadedMode !== 'gemini') {
+        void this.geminiView.webContents.loadURL('https://gemini.google.com').catch(() => undefined);
+        this.sidePanelLoadedMode = 'gemini';
+      }
+    }
+  }
 
   constructor(win: BrowserWindow, store: AppStore) {
     this.win = win;
@@ -99,8 +151,34 @@ export class GridManager {
     }
   }
 
+  private attachSessionPermissions(ses: Electron.Session): void {
+    const allowedPerms = new Set([
+      'media',
+      'mediaKeySystem',
+      'clipboard-read',
+      'clipboard-sanitized-write',
+      'notifications',
+      'fullscreen',
+      'pointerLock'
+    ]);
+    ses.setPermissionCheckHandler((_wc, permission) => {
+      if (permission === 'media') {
+        return this.store.getState().voicePermissionsAllowed !== false;
+      }
+      return allowedPerms.has(permission);
+    });
+    ses.setPermissionRequestHandler((_wc, permission, callback) => {
+      if (permission === 'media') {
+        callback(this.store.getState().voicePermissionsAllowed !== false);
+        return;
+      }
+      callback(allowedPerms.has(permission));
+    });
+  }
+
   private attachCyberProtocolToSession(ses: Electron.Session): void {
     if (ses === session.defaultSession || this.cyberProtocolSessions.has(ses)) return;
+    this.attachSessionPermissions(ses);
     if (ses.protocol.isProtocolHandled('cybercore')) {
       this.cyberProtocolSessions.add(ses);
       return;
@@ -111,20 +189,108 @@ export class GridManager {
       ses.protocol.handle('cybercore', async (request) => {
       try {
         const urlObj = new URL(request.url);
+        const st = this.store.getState();
+        const isApiRoute = urlObj.hostname === 'api' || urlObj.pathname.startsWith('/__api/');
+
+        if (!isApiRoute) {
         if (urlObj.hostname === 'newtab') {
           return new Response(renderNewTabHtml(this.store), {
             headers: { 'content-type': 'text/html; charset=utf-8' }
           });
         }
 
-        if (urlObj.hostname === 'api') {
+        if (urlObj.hostname === 'extensions') {
+          return new Response(
+            renderExtensionsPageHtml({
+              theme: st.theme,
+              accentColor: st.accentColor,
+              developerMode: st.developerMode,
+              pinNewExtensions: st.pinNewExtensions !== false,
+              selectedSlotId: st.selectedSlotId || 1,
+              extensions: this.getExtensionStatuses()
+            }),
+            { headers: { 'content-type': 'text/html; charset=utf-8' } }
+          );
+        }
+
+        if (urlObj.hostname === 'settings' || urlObj.hostname === 'about') {
+          const rawCfg = this.githubVault?.getPublicConfig();
+          const vaultCfg = rawCfg
+            ? {
+                configured: rawCfg.connected,
+                owner: rawCfg.owner,
+                repo: rawCfg.repo,
+                branch: rawCfg.branch,
+                folder: rawCfg.folder,
+                hasToken: rawCfg.connected
+              }
+            : { configured: false, owner: '', repo: '', branch: 'main', folder: 'vault', hasToken: false };
+          return new Response(
+            renderSettingsAboutHtml({
+              initialSection: urlObj.hostname === 'about' ? 'about' : 'you',
+              theme: st.theme,
+              accentColor: st.accentColor,
+              searchEngine: st.searchEngine,
+              showBookmarksBar: st.showBookmarksBar,
+              voicePermissionsAllowed: st.voicePermissionsAllowed !== false,
+              sessionMode: st.sessionMode,
+              appVersion: app.getVersion(),
+              updateStatus: getUpdaterBridge()?.getStatus() || {
+                state: 'idle',
+                currentVersion: app.getVersion(),
+                message: 'Up to date'
+              },
+              githubVault: vaultCfg,
+              vaultEntries: []
+            }),
+            { headers: { 'content-type': 'text/html; charset=utf-8' } }
+          );
+        }
+
+        if (urlObj.hostname === 'customize') {
+          return new Response(
+            renderCustomizeSidePanelHtml({
+              theme: st.theme,
+              accentColor: st.accentColor,
+              showBookmarksBar: st.showBookmarksBar,
+              showShortcuts: st.showShortcuts !== false,
+              shortcutsCompact: Boolean(st.shortcutsCompact)
+            }),
+            { headers: { 'content-type': 'text/html; charset=utf-8' } }
+          );
+        }
+
+        if (urlObj.hostname === 'incognito') {
+          return new Response(renderIncognitoPageHtml(st.searchEngine), {
+            headers: { 'content-type': 'text/html; charset=utf-8' }
+          });
+        }
+        }
+
+        if (isApiRoute) {
+          const origin = request.headers.get('origin') || '';
           const ref = request.referrer || '';
-          const site = request.headers.get('sec-fetch-site') || '';
-          if (!ref.startsWith('cybercore://newtab') && site !== 'same-origin') {
+          if (request.method === 'OPTIONS') {
+            return new Response(null, {
+              status: 204,
+              headers: {
+                'access-control-allow-origin': origin.startsWith('cybercore://') ? origin : '*',
+                'access-control-allow-methods': 'GET, POST, OPTIONS',
+                'access-control-allow-headers': 'content-type'
+              }
+            });
+          }
+          const externalOrigin = Boolean(origin && !origin.startsWith('cybercore://') && origin !== 'null');
+          const externalRef = Boolean(ref && !ref.startsWith('cybercore://'));
+          if (externalOrigin || externalRef) {
             return new Response('Forbidden', { status: 403 });
           }
+          const apiPath = urlObj.pathname.startsWith('/__api/')
+            ? urlObj.pathname.slice('/__api'.length)
+            : urlObj.pathname;
 
-          if (urlObj.pathname === '/shortcuts' && request.method === 'POST') {
+          const innerRes = await (async (): Promise<Response> => {
+            if (apiPath === '/shortcuts' && request.method === 'POST') {
             const rawBody = await request.text();
             const body = JSON.parse(rawBody || '{}') as {
               action?: string;
@@ -149,23 +315,283 @@ export class GridManager {
             });
           }
 
-          if (urlObj.pathname === '/open-customize' && request.method === 'POST') {
+          if ((apiPath === '/open-customize' || apiPath === '/open-customize-panel') && request.method === 'POST') {
+            this.setSidePanelMode('customize');
             if (!this.win.isDestroyed()) {
-              this.win.webContents.send('ui:openCustomize');
+              this.win.webContents.send('ui:openSidePanel', { mode: 'customize' });
             }
             return new Response('{"ok":true}', {
               headers: { 'content-type': 'application/json; charset=utf-8' }
             });
           }
 
-          if (urlObj.pathname === '/open-gemini' && request.method === 'POST') {
+          if (apiPath === '/open-gemini' && request.method === 'POST') {
+            this.setSidePanelMode('gemini');
             if (!this.win.isDestroyed()) {
-              this.win.webContents.send('ui:openGeminiPanel');
+              this.win.webContents.send('ui:openSidePanel', { mode: 'gemini' });
             }
             return new Response('{"ok":true}', {
               headers: { 'content-type': 'application/json; charset=utf-8' }
             });
           }
+
+          if (apiPath === '/customize' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as {
+              theme?: 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
+              accentColor?: string;
+              showBookmarksBar?: boolean;
+              showShortcuts?: boolean;
+              shortcutsCompact?: boolean;
+            };
+            if (body.theme) this.store.setTheme(body.theme);
+            if (body.accentColor) this.store.setAccentColor(body.accentColor);
+            if (typeof body.showBookmarksBar === 'boolean') this.store.setShowBookmarksBar(body.showBookmarksBar);
+            if (typeof body.showShortcuts === 'boolean') this.store.setShowShortcuts(body.showShortcuts);
+            if (typeof body.shortcutsCompact === 'boolean') this.store.setShortcutsCompact(body.shortcutsCompact);
+            this.refreshOpenNewTabs();
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:configRefresh');
+            }
+            return new Response('{"ok":true}', {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (apiPath === '/extensions' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as {
+              action?: string;
+              path?: string;
+              value?: boolean;
+              enabled?: boolean;
+              pinned?: boolean;
+              target?: 'all' | number;
+            };
+            let result: Record<string, unknown> = { ok: true };
+            if (body.action === 'dev-mode') {
+              this.store.setDeveloperMode(Boolean(body.value));
+              result = { developerMode: this.store.getState().developerMode };
+            } else if (body.action === 'pin-new') {
+              this.store.setPinNewExtensions(Boolean(body.value));
+              result = { pinNewExtensions: this.store.getState().pinNewExtensions !== false };
+            } else if (body.action === 'pin' && body.path) {
+              this.store.toggleExtensionPin(body.path, body.pinned);
+              result = { extensions: this.getExtensionStatuses() };
+            } else if (body.action === 'toggle' && body.path) {
+              const exts = await this.toggleExtensionEnabled(body.path, Boolean(body.enabled));
+              result = { extensions: exts };
+            } else if (body.action === 'reload' && body.path) {
+              const exts = await this.reloadExtension(body.path);
+              result = { extensions: exts };
+            } else if (body.action === 'remove' && body.path) {
+              const exts = this.removeExtension(body.path);
+              result = { extensions: exts };
+            } else if (body.action === 'update-all') {
+              for (const ext of [...this.store.getExtensions()]) {
+                await this.reloadExtension(ext.path);
+              }
+              result = { extensions: this.getExtensionStatuses() };
+            } else if (body.action === 'popup' && body.path) {
+              const slotId = this.store.getState().selectedSlotId || 1;
+              await this.openExtensionPopup(slotId, body.path, false);
+              result = { ok: true };
+            } else if (body.action === 'pick-and-add') {
+              const picked = await dialog.showOpenDialog(this.win, {
+                title: 'Select Unpacked Chrome Extension Folder (contains manifest.json)',
+                properties: ['openDirectory']
+              });
+              if (!picked.canceled && picked.filePaths.length > 0) {
+                const added = await this.addAndLoadExtension(picked.filePaths[0], body.target || 'all');
+                result = { added, extensions: this.getExtensionStatuses() };
+              }
+            } else if (body.action === 'pack') {
+              const picked = await dialog.showOpenDialog(this.win, {
+                title: 'Select Extension Folder to Pack (.zip)',
+                properties: ['openDirectory']
+              });
+              if (!picked.canceled && picked.filePaths.length > 0) {
+                const srcDir = path.resolve(picked.filePaths[0]);
+                const saveTo = await dialog.showSaveDialog(this.win, {
+                  title: 'Save Packed Extension Archive',
+                  defaultPath: `${path.basename(srcDir)}.zip`
+                });
+                if (!saveTo.canceled && saveTo.filePath) {
+                  await new Promise<void>((resolve, reject) => {
+                    execFile(
+                      'powershell.exe',
+                      [
+                        '-NoProfile',
+                        '-Command',
+                        `Compress-Archive -Path '${srcDir.replace(/'/g, "''")}\\*' -DestinationPath '${saveTo.filePath!.replace(/'/g, "''")}' -Force`
+                      ],
+                      (err) => (err ? reject(err) : resolve())
+                    );
+                  });
+                  result = { message: `Packed extension to ${path.basename(saveTo.filePath)}` };
+                }
+              }
+            }
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:configRefresh');
+            }
+            return new Response(JSON.stringify(result), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (apiPath === '/settings' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as { action?: string; value?: unknown };
+            if (body.action === 'session-mode' && (body.value === 'shared' || body.value === 'isolated')) {
+              await this.setSessionMode(body.value);
+            } else if (body.action === 'open-incognito') {
+              this.openIncognitoWindow();
+            } else if (body.action === 'open-gemini') {
+              this.setSidePanelMode('gemini');
+              if (!this.win.isDestroyed()) this.win.webContents.send('ui:openSidePanel', { mode: 'gemini' });
+            } else if (body.action === 'bookmarks-bar') {
+              this.store.setShowBookmarksBar(Boolean(body.value));
+            } else if (body.action === 'search-engine' && typeof body.value === 'string') {
+              this.store.setSearchEngine(body.value as SearchEngineId);
+              this.refreshOpenNewTabs();
+            } else if (body.action === 'voice-perm') {
+              this.store.setVoicePermissionsAllowed(Boolean(body.value));
+            } else if (body.action === 'clear-history') {
+              for (const id of this.store.getState().openTabIds) {
+                this.store.clearSlotHistory(id);
+              }
+            } else if (body.action === 'clear-cache') {
+              for (const s of this.getActiveSessions()) {
+                await s.clearCache();
+                await s.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'serviceworkers'] });
+              }
+            }
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:configRefresh');
+            }
+            return new Response('{"ok":true}', {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (apiPath === '/github-vault' && request.method === 'POST') {
+            if (!this.githubVault) {
+              return new Response(JSON.stringify({ error: 'Vault service unavailable' }), {
+                headers: { 'content-type': 'application/json; charset=utf-8' }
+              });
+            }
+            try {
+              const body = JSON.parse((await request.text()) || '{}') as {
+                action?: string;
+                owner?: string;
+                repo?: string;
+                branch?: string;
+                folder?: string;
+                token?: string;
+              };
+              if (body.action === 'save') {
+                const rawCfg = this.githubVault.saveConfig({
+                  owner: body.owner || '',
+                  repo: body.repo || '',
+                  branch: body.branch || 'main',
+                  folder: body.folder || 'vault',
+                  token: body.token
+                });
+                const config = {
+                  configured: rawCfg.connected,
+                  owner: rawCfg.owner,
+                  repo: rawCfg.repo,
+                  branch: rawCfg.branch,
+                  folder: rawCfg.folder,
+                  hasToken: rawCfg.connected
+                };
+                const entries = await this.githubVault.listEntries().catch(() => []);
+                return new Response(JSON.stringify({ config, entries }), {
+                  headers: { 'content-type': 'application/json; charset=utf-8' }
+                });
+              }
+              if (body.action === 'clear') {
+                this.githubVault.clearConfig();
+                return new Response(JSON.stringify({ ok: true }), {
+                  headers: { 'content-type': 'application/json; charset=utf-8' }
+                });
+              }
+              if (body.action === 'list') {
+                const entries = await this.githubVault.listEntries();
+                return new Response(JSON.stringify({ entries }), {
+                  headers: { 'content-type': 'application/json; charset=utf-8' }
+                });
+              }
+              if (body.action === 'upload-file') {
+                const res = await dialog.showOpenDialog(this.win, {
+                  title: 'Select File to Upload to Cloud Vault',
+                  properties: ['openFile', 'multiSelections']
+                });
+                if (res.canceled || res.filePaths.length === 0) {
+                  return new Response(JSON.stringify({ message: 'Cancelled' }), {
+                    headers: { 'content-type': 'application/json; charset=utf-8' }
+                  });
+                }
+                for (const fp of res.filePaths) {
+                  await this.githubVault.uploadLocalFile(fp);
+                }
+                const entries = await this.githubVault.listEntries().catch(() => []);
+                return new Response(
+                  JSON.stringify({ message: `Uploaded ${res.filePaths.length} file(s)`, entries }),
+                  { headers: { 'content-type': 'application/json; charset=utf-8' } }
+                );
+              }
+              if (body.action === 'upload-folder') {
+                const res = await dialog.showOpenDialog(this.win, {
+                  title: 'Select Folder to Upload to Cloud Vault',
+                  properties: ['openDirectory']
+                });
+                if (res.canceled || res.filePaths.length === 0) {
+                  return new Response(JSON.stringify({ message: 'Cancelled' }), {
+                    headers: { 'content-type': 'application/json; charset=utf-8' }
+                  });
+                }
+                const summary = await this.githubVault.uploadLocalFolder(res.filePaths[0]);
+                const entries = await this.githubVault.listEntries().catch(() => []);
+                return new Response(
+                  JSON.stringify({
+                    message: `Uploaded ${summary.uploaded} file(s) from folder`,
+                    entries
+                  }),
+                  { headers: { 'content-type': 'application/json; charset=utf-8' } }
+                );
+              }
+            } catch (err) {
+              return new Response(
+                JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
+                { headers: { 'content-type': 'application/json; charset=utf-8' } }
+              );
+            }
+          }
+
+          if (apiPath === '/updates' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as { action?: string };
+            const bridge = getUpdaterBridge();
+            if (body.action === 'install') {
+              bridge?.install();
+              return new Response(
+                JSON.stringify({
+                  status: bridge?.getStatus() || { state: 'idle', currentVersion: app.getVersion() }
+                }),
+                { headers: { 'content-type': 'application/json; charset=utf-8' } }
+              );
+            }
+            const status = bridge
+              ? await bridge.check()
+              : { state: 'up-to-date' as const, currentVersion: app.getVersion(), message: 'Up to date' };
+            return new Response(JSON.stringify({ status }), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+          return new Response('Not Found', { status: 404 });
+          })();
+          if (origin.startsWith('cybercore://')) {
+            innerRes.headers.set('access-control-allow-origin', origin);
+          }
+          return innerRes;
         }
       } catch {
         // Ignore malformed requests
@@ -621,7 +1047,9 @@ export class GridManager {
       });
 
       this.attachChildViewSafe(view);
-      void wc.loadURL('https://gemini.google.com').catch(() => undefined);
+      const initialUrl = this.sidePanelMode === 'customize' ? 'cybercore://customize' : 'https://gemini.google.com';
+      this.sidePanelLoadedMode = this.sidePanelMode;
+      void wc.loadURL(initialUrl).catch(() => undefined);
     }
 
     return this.geminiView;
@@ -654,6 +1082,50 @@ export class GridManager {
       height: clampedH
     });
     view.setVisible(true);
+  }
+
+  public openIncognitoWindow(): void {
+    const part = `incognito-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const ses = session.fromPartition(part);
+    ses.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
+    );
+    this.attachCyberProtocolToSession(ses);
+
+    const incogWin = new BrowserWindow({
+      width: 1220,
+      height: 820,
+      title: 'PRIME X CYBERCORE — Incognito',
+      backgroundColor: '#202124',
+      webPreferences: {
+        partition: part,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+
+    const navMenu = Menu.buildFromTemplate([
+      {
+        label: 'Navigation',
+        submenu: [
+          { label: 'Back', accelerator: 'Alt+Left', click: () => incogWin.webContents.navigationHistory.goBack() },
+          { label: 'Forward', accelerator: 'Alt+Right', click: () => incogWin.webContents.navigationHistory.goForward() },
+          { label: 'Reload', accelerator: 'F5', click: () => incogWin.webContents.reload() },
+          { label: 'Incognito Home', click: () => void incogWin.loadURL('cybercore://incognito') }
+        ]
+      }
+    ]);
+    incogWin.setMenu(navMenu);
+    this.auxWindows.add(incogWin);
+
+    incogWin.on('closed', () => {
+      this.auxWindows.delete(incogWin);
+      void ses.clearStorageData().catch(() => undefined);
+      void ses.clearCache().catch(() => undefined);
+    });
+
+    void incogWin.loadURL('cybercore://incognito').catch(() => undefined);
   }
 
   public reloadGeminiPanel(): void {
@@ -1499,16 +1971,28 @@ export class GridManager {
     }
   }
 
+  private resolveExtensionDir(rawPath: string): string {
+    const base = path.resolve(rawPath);
+    if (fs.existsSync(path.join(base, 'manifest.json'))) {
+      return base;
+    }
+    try {
+      const entries = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory());
+      const matched = entries.find((d) => fs.existsSync(path.join(base, d.name, 'manifest.json')));
+      if (matched) {
+        return path.join(base, matched.name);
+      }
+    } catch {
+      // Ignore unreadable subfolders
+    }
+    throw new Error(`manifest.json not found in "${base}". Select an unpacked Chrome extension folder.`);
+  }
+
   public async addAndLoadExtension(
     extPath: string,
     target: 'all' | number = 'all'
   ): Promise<ExtensionRecord> {
-    const resolved = path.resolve(extPath);
-    const manifestPath = path.join(resolved, 'manifest.json');
-    if (!fs.existsSync(manifestPath)) {
-      throw new Error(`manifest.json not found in "${resolved}". Select an unpacked Chrome extension folder.`);
-    }
-
+    const resolved = this.resolveExtensionDir(extPath);
     const meta = this.readExtensionManifestMeta(resolved);
     const existing = this.store
       .getExtensions()
@@ -1534,6 +2018,7 @@ export class GridManager {
       hostPermissions: meta.hostPermissions,
       hasServiceWorker: meta.hasServiceWorker,
       enabled: true,
+      pinned: existing ? existing.pinned : this.store.getState().pinNewExtensions !== false,
       loadedSlots: 0,
       targetSlots,
       popupPath: meta.popupPath,

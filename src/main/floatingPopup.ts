@@ -4,7 +4,7 @@ import { getGoogleAppSvg } from './googleIcons';
 import { AppStore } from './store';
 import { GridManager } from './gridManager';
 
-export type PopupKind = 'menu' | 'apps' | 'account';
+export type PopupKind = 'menu' | 'apps' | 'account' | 'extensions';
 
 const POPUP_PARTITION = 'persist:cybercore-popup-ui';
 
@@ -93,10 +93,12 @@ export class FloatingPopupController {
 
     const dims =
       kind === 'menu'
-        ? { width: 348, height: 616 }
+        ? { width: 342, height: 618 }
         : kind === 'apps'
           ? { width: 344, height: 472 }
-          : { width: 332, height: 392 };
+          : kind === 'extensions'
+            ? { width: 326, height: 340 }
+            : { width: 332, height: 392 };
 
     const winBounds = this.parentWin.getBounds();
     const display = screen.getDisplayMatching(winBounds);
@@ -213,19 +215,19 @@ export class FloatingPopupController {
     display: flex; flex-direction: column; overflow: hidden;
     animation: popSlide 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .scroll-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-  .scroll-body::-webkit-scrollbar { width: 6px; }
+  .scroll-body { flex: 1; overflow-y: auto; padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; }
+  .scroll-body::-webkit-scrollbar { width: 5px; }
   .scroll-body::-webkit-scrollbar-thumb { background: ${pal.border}; border-radius: 99px; }
   .brand-banner {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 8px 12px; border-radius: 10px;
+    padding: 6px 11px; border-radius: 9px;
     background: ${pal.pillBg}; color: ${pal.pillText};
-    font-size: 12px; font-weight: 600;
+    font-size: 11.5px; font-weight: 600;
   }
-  .quick-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .quick-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .q-tile {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 5px; padding: 10px 6px; border-radius: 10px;
+    gap: 4px; padding: 8px 4px; border-radius: 10px;
     border: 1px solid ${pal.border}; background: ${pal.surface}; color: ${pal.text};
     font-size: 11px; font-weight: 500; cursor: pointer;
     transition: background 0.12s, transform 0.1s;
@@ -239,8 +241,8 @@ export class FloatingPopupController {
   }
   .row-btn {
     width: 100%; border: none; background: transparent; color: ${pal.text};
-    padding: 8px 11px; display: flex; align-items: center; justify-content: space-between;
-    font-size: 12.5px; cursor: pointer; text-align: left;
+    padding: 6.5px 10px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; cursor: pointer; text-align: left;
     transition: background 0.1s;
   }
   .row-btn:hover { background: ${pal.hover}; }
@@ -343,6 +345,46 @@ export class FloatingPopupController {
       ${commonScript}`;
     }
 
+    if (kind === 'extensions') {
+      const exts = data.extensions || [];
+      const extRows =
+        exts.length === 0
+          ? `<div style="padding:18px 10px;text-align:center;font-size:12px;color:${pal.muted}">No extensions installed yet.<br/>Click Manage extensions below to Load unpacked or install from Chrome Web Store.</div>`
+          : exts
+              .map((ext) => {
+                const pinned = ext.pinned !== false;
+                const escPath = JSON.stringify(ext.path).replace(/"/g, '&quot;');
+                const iconEl = ext.iconDataUrl
+                  ? `<img src="${ext.iconDataUrl}" style="width:18px;height:18px;border-radius:4px;object-fit:cover"/>`
+                  : `<span style="width:18px;height:18px;border-radius:4px;background:${pal.pillBg};color:${pal.pillText};display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">${(ext.name || 'E').slice(0, 1).toUpperCase()}</span>`;
+                return `<div class="row-btn" style="padding:7px 10px;cursor:default">
+                  <button style="border:0;background:transparent;color:inherit;display:flex;align-items:center;gap:9px;flex:1;min-width:0;cursor:pointer;text-align:left;font-size:12px" onclick="act('extPopup', ${escPath})">
+                    ${iconEl}
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${ext.name}</span>
+                  </button>
+                  <div style="display:inline-flex;align-items:center;gap:4px">
+                    <button class="circle-btn" title="${pinned ? 'Unpin from toolbar' : 'Pin to toolbar'}" style="width:24px;height:24px;font-size:11px;${pinned ? `color:${pal.accent}` : `opacity:0.5`}" onclick="act('extPin', ${escPath})">📌</button>
+                    <button class="circle-btn" title="Details" style="width:24px;height:24px;font-size:12px" onclick="act('navigate', 'cybercore://extensions')">⋮</button>
+                  </div>
+                </div>`;
+              })
+              .join('');
+
+      return `${commonHead}
+        <div class="scroll-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px 2px">
+            <span style="font-size:14px;font-weight:600">Extensions</span>
+            <button class="foot-btn" style="padding:2px 6px" onclick="act('close')">✕</button>
+          </div>
+          <div style="font-size:11px;color:${pal.muted};padding:0 6px 4px">Loaded Chrome Manifest extensions</div>
+          <div class="group-card">${extRows}</div>
+        </div>
+        <div class="footer-bar">
+          <button class="foot-btn" style="width:100%;justify-content:flex-start" onclick="act('navigate', 'cybercore://extensions')">⚙ Manage extensions</button>
+        </div>
+      ${commonScript}`;
+    }
+
     if (kind === 'account') {
       return `${commonHead}
         <div class="scroll-body acct-card">
@@ -385,7 +427,7 @@ export class FloatingPopupController {
     return `${commonHead}
       <div class="scroll-body">
         <div class="brand-banner">
-          <span>PRIME X CYBERCORE™ v2.0</span>
+          <span>PRIME X CYBERCORE™ v2.1</span>
           <span style="font-size:11px;opacity:0.85;">${isIsolated ? 'Isolated' : 'Shared'}</span>
         </div>
 
@@ -394,9 +436,9 @@ export class FloatingPopupController {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="9" x2="12" y2="15"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
             <span>New tab</span>
           </button>
-          <button class="q-tile" onclick="act('modal', 'chromeGrid')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-            <span>New window</span>
+          <button class="q-tile" onclick="act('openIncognito')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 10H7l1.5-4.5A1.5 1.5 0 0 1 9.9 4h4.2a1.5 1.5 0 0 1 1.4 1L17 10z"/><line x1="3" y1="11.5" x2="21" y2="11.5"/><circle cx="8" cy="16.5" r="2.5"/><circle cx="16" cy="16.5" r="2.5"/></svg>
+            <span>Incognito</span>
           </button>
           <button class="q-tile" onclick="act('toggleHide')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -433,7 +475,7 @@ export class FloatingPopupController {
             </div>
             <div class="grid-pills">${gridPillsHtml}</div>
           </div>
-          <button class="row-btn" onclick="act('modal', 'extensions')">
+          <button class="row-btn" onclick="act('navigate', 'cybercore://extensions')">
             <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.4 7.85c-.05.32.06.65.29.88l1.57 1.57a2.4 2.4 0 0 1 0 3.4l-1.61 1.61a.98.98 0 0 1-.84.28c-.47-.07-.8-.48-.97-.93a2.5 2.5 0 1 0-3.21 3.22c.44.16.85.5.92.96a.98.98 0 0 1-.27.84l-1.61 1.61a2.4 2.4 0 0 1-3.41 0L8.7 19.72a1.03 1.03 0 0 0-.88-.29c-.49.07-.84.5-1.02.97a2.5 2.5 0 1 1-3.24-3.24c.47-.18.9-.53.97-1.02a1.03 1.03 0 0 0-.29-.88L2.68 13.7a2.4 2.4 0 0 1 0-3.4l1.53-1.53c.24-.24.58-.35.92-.3.51.07.87.52 1.07 1a2.5 2.5 0 1 0 3.26-3.26c-.48-.19-.93-.55-1.01-1.07-.05-.34.06-.68.3-.92l1.53-1.52a2.4 2.4 0 0 1 3.4 0l1.57 1.57c.23.23.56.34.88.29.49-.07.84-.5 1.02-.97a2.5 2.5 0 1 1 3.24 3.24c-.47.18-.9.53-.97 1.02Z"/></svg></span><span>Extensions</span></span>
             <span class="row-hint">${data.extensions.length} installed</span>
           </button>
@@ -459,7 +501,7 @@ export class FloatingPopupController {
           <button class="row-btn" onclick="act('openGemini')"><span>Open Gemini in Side Panel</span><span class="row-hint">✦</span></button>
           <button class="row-btn" onclick="act('translate')"><span>Translate (বাংলা / Auto)</span></button>
           <button class="row-btn" onclick="act('find')"><span>Find in page</span><span class="row-hint">Ctrl+F</span></button>
-          <button class="row-btn" onclick="act('modal', 'customize')"><span>Customize Browser (Themes)</span><span class="row-hint">${data.theme}</span></button>
+          <button class="row-btn" onclick="act('openCustomize')"><span>Customize Browser (Themes)</span><span class="row-hint">${data.theme}</span></button>
           <button class="row-btn" onclick="act('screenshot')"><span>Capture Screenshot (PNG)</span></button>
           <button class="row-btn" onclick="act('devTools')"><span>Developer Tools</span><span class="row-hint">F12</span></button>
           <button class="row-btn" onclick="act('modal', 'proxy')"><span>Tab Proxy Settings</span></button>
@@ -468,8 +510,8 @@ export class FloatingPopupController {
       </div>
 
       <div class="footer-bar">
-        <button class="foot-btn" onclick="act('modal', 'settings')">⚙ Settings</button>
-        <button class="foot-btn" onclick="act('modal', 'settings')">About v2.0</button>
+        <button class="foot-btn" onclick="act('navigate', 'cybercore://settings')">⚙ Settings</button>
+        <button class="foot-btn" onclick="act('navigate', 'cybercore://about')">About v2.1</button>
         <button class="foot-btn" onclick="act('exit')">Exit</button>
       </div>
     ${commonScript}`;

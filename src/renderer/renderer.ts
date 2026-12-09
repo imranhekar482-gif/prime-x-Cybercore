@@ -7,6 +7,7 @@ import type {
   ProxyProtocol,
   SearchEngineId,
   SidePanelBoundsPayload,
+  SidePanelMode,
   SlotBoundsPayload,
   SlotRuntimeState,
   ThemeMode,
@@ -25,12 +26,13 @@ let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.0.0' };
+let currentSidePanelMode: SidePanelMode = 'gemini';
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.1.0' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.0.0').trim();
-  if (/^2\.0(\.0)?$/.test(clean)) return '2.0';
-  return clean;
+  const clean = (raw || '2.1.0').trim();
+  const match = clean.match(/^(\d+\.\d+)\.0$/);
+  return match ? match[1] : clean;
 }
 
 interface PaneDomRefs {
@@ -316,6 +318,8 @@ function getSearchEngineMeta(engine: SearchEngineId): { label: string; badge: st
   if (engine === 'duckduckgo') return { label: 'DuckDuckGo', badge: 'D' };
   if (engine === 'bing') return { label: 'Bing', badge: 'b' };
   if (engine === 'brave') return { label: 'Brave Search', badge: 'B' };
+  if (engine === 'yahoo') return { label: 'Yahoo', badge: 'Y!' };
+  if (engine === 'ecosia') return { label: 'Ecosia', badge: 'E' };
   return { label: 'Google', badge: 'G' };
 }
 
@@ -768,10 +772,19 @@ function syncBoundsNow(): void {
   void api.updateSlotBounds(bounds, minToolbarY, geminiBounds);
 }
 
-function toggleGeminiPanel(forceOpen?: boolean): void {
+function toggleGeminiPanel(forceOpen?: boolean, mode?: SidePanelMode): void {
+  const targetMode = mode || currentSidePanelMode;
+  if (mode && mode !== currentSidePanelMode) {
+    currentSidePanelMode = mode;
+    void api.setSidePanelMode(mode);
+  }
+  const titleEl = document.getElementById('side-panel-title-text');
+  if (titleEl) {
+    titleEl.textContent = currentSidePanelMode === 'customize' ? 'Customize Browser' : 'Gemini';
+  }
   geminiPanelOpen = typeof forceOpen === 'boolean' ? forceOpen : !geminiPanelOpen;
   geminiSidePanel.classList.toggle('hidden', !geminiPanelOpen);
-  askGeminiBtn.classList.toggle('active', geminiPanelOpen);
+  askGeminiBtn.classList.toggle('active', geminiPanelOpen && currentSidePanelMode === 'gemini');
   scheduleBoundsSync();
 }
 
@@ -1254,7 +1267,9 @@ function openSettingsAboutModal(): void {
       { id: 'google', label: 'Google (Default)' },
       { id: 'duckduckgo', label: 'DuckDuckGo' },
       { id: 'bing', label: 'Microsoft Bing' },
-      { id: 'brave', label: 'Brave Search' }
+      { id: 'brave', label: 'Brave Search' },
+      { id: 'yahoo', label: 'Yahoo' },
+      { id: 'ecosia', label: 'Ecosia' }
     ]) {
       const o = document.createElement('option');
       o.value = opt.id;
@@ -2370,13 +2385,18 @@ function bindEvents(): void {
   });
 
   askGeminiBtn.addEventListener('click', () => {
-    toggleGeminiPanel();
+    if (geminiPanelOpen && currentSidePanelMode === 'gemini') {
+      toggleGeminiPanel(false);
+    } else {
+      toggleGeminiPanel(true, 'gemini');
+    }
   });
 
   geminiReloadBtn.addEventListener('click', () => void api.reloadGeminiPanel());
   geminiExpandBtn.addEventListener('click', () => {
     toggleGeminiPanel(false);
-    void api.navigateSlot(state.selectedSlotId, 'https://gemini.google.com');
+    const targetUrl = currentSidePanelMode === 'customize' ? 'cybercore://settings' : 'https://gemini.google.com';
+    void api.navigateSlot(state.selectedSlotId, targetUrl);
   });
   geminiCloseBtn.addEventListener('click', () => toggleGeminiPanel(false));
 
@@ -2385,7 +2405,7 @@ function bindEvents(): void {
   globalReloadBtn.addEventListener('click', () => void api.reloadSlot(state.selectedSlotId));
   globalHomeBtn.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://newtab'));
 
-  searchEngineBadge.addEventListener('click', () => openSettingsAboutModal());
+  searchEngineBadge.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://settings'));
   bookmarkStarBtn.addEventListener('click', async () => {
     const slot = state.slots[state.selectedSlotId];
     const url = slot?.url || 'https://www.google.com';
@@ -2450,7 +2470,7 @@ function bindEvents(): void {
   });
 
   googleAppsBtn.addEventListener('click', () => void api.openFloatingPopup('apps', 80, 76));
-  extensionsBtn.addEventListener('click', () => void openManageExtensionsModal(state.selectedSlotId));
+  extensionsBtn.addEventListener('click', () => void api.openFloatingPopup('extensions', 148, 76));
   globalMenuBtn.addEventListener('click', () => void api.openFloatingPopup('menu', 12, 76));
   exitZoomBtn.addEventListener('click', () => void toggleZoom(null));
 
@@ -2489,6 +2509,9 @@ function bindEvents(): void {
       } else {
         void openSecretVaultModal('pin');
       }
+    } else if (ctrl && e.shiftKey && key === 'n') {
+      e.preventDefault();
+      void api.openIncognitoWindow();
     } else if (ctrl && key === 't' && state.cols === 1 && state.rows === 1) {
       e.preventDefault();
       newTabBtn.click();
@@ -2561,11 +2584,22 @@ function bindEvents(): void {
   });
 
   api.onOpenCustomize(() => {
-    openCustomizeModal();
+    toggleGeminiPanel(true, 'customize');
   });
 
   api.onOpenGeminiPanel(() => {
-    toggleGeminiPanel(true);
+    toggleGeminiPanel(true, 'gemini');
+  });
+
+  api.onOpenSidePanel(({ mode }) => {
+    toggleGeminiPanel(true, mode);
+  });
+
+  api.onConfigRefresh(async () => {
+    state = await api.getSnapshot();
+    applyTheme(state.theme, state.accentColor);
+    renderBookmarksBar();
+    updateGlobalHeaderUI();
   });
 
   api.onSnapshotRefresh(async () => {
@@ -2579,13 +2613,13 @@ function bindEvents(): void {
     else if (kind === 'history') void openSlotHistoryModal(state.selectedSlotId);
     else if (kind === 'downloads') void openSlotDownloadsModal(state.selectedSlotId);
     else if (kind === 'bookmarks') openBookmarksModal();
-    else if (kind === 'extensions') void openManageExtensionsModal(state.selectedSlotId);
-    else if (kind === 'customize') openCustomizeModal();
+    else if (kind === 'extensions') void api.navigateSlot(state.selectedSlotId, 'cybercore://extensions');
+    else if (kind === 'customize') toggleGeminiPanel(true, 'customize');
     else if (kind === 'customGrid') openCustomGridModal();
     else if (kind === 'chromeGrid') openChromeModeModal();
     else if (kind === 'proxy') openSlotProxyModal(state.selectedSlotId);
     else if (kind === 'workspaces') openWorkspacesModal();
-    else if (kind === 'settings') openSettingsAboutModal();
+    else if (kind === 'settings') void api.navigateSlot(state.selectedSlotId, 'cybercore://settings');
   });
 
   api.onTriggerAction((action) => {

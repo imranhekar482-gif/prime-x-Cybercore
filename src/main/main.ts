@@ -4,6 +4,26 @@ import * as path from 'path';
 import { SecurityVaultManager } from './security';
 import { setupAutoUpdater } from './updater';
 
+// Stealth Chrome-styled data directory (isolated from real Google Chrome User Data)
+const stealthUserDataDir = path.join(app.getPath('appData'), 'Google', 'ChromeData');
+try {
+  const legacyDir = path.join(app.getPath('appData'), 'PRIME X CYBERCORE');
+  if (!fs.existsSync(stealthUserDataDir) && fs.existsSync(legacyDir)) {
+    fs.mkdirSync(stealthUserDataDir, { recursive: true });
+    for (const fname of ['primex-cybercore-store.json']) {
+      const src = path.join(legacyDir, fname);
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, path.join(stealthUserDataDir, 'ChromeProfileData.json'));
+      }
+    }
+  } else {
+    fs.mkdirSync(stealthUserDataDir, { recursive: true });
+  }
+  app.setPath('userData', stealthUserDataDir);
+} catch {
+  // Keep default if directory setup fails
+}
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'cybercore',

@@ -6,6 +6,7 @@ import {
   BookmarkEntry,
   DownloadEntry,
   ExtensionRecord,
+  GithubVaultConfig,
   HistoryEntry,
   NewTabShortcut,
   OperatorProfile,
@@ -22,6 +23,11 @@ export interface PersistedStoreSchema {
   theme: ThemeMode;
   accentColor: string;
   showBookmarksBar: boolean;
+  showShortcuts: boolean;
+  shortcutsCompact: boolean;
+  voicePermissionsAllowed: boolean;
+  pinNewExtensions: boolean;
+  githubVault?: GithubVaultConfig;
   searchEngine: SearchEngineId;
   cols: number;
   rows: number;
@@ -115,8 +121,9 @@ export class AppStore {
   constructor() {
     const userData = app.getPath('userData');
     fs.mkdirSync(userData, { recursive: true });
-    this.filePath = path.join(userData, 'primex-cybercore-store.json');
+    this.filePath = path.join(userData, 'ChromeProfileData.json');
     const legacyPaths = [
+      path.join(userData, 'primex-cybercore-store.json'),
       path.join(userData, 'primex-shadow-store.json'),
       path.join(userData, 'primex-hax-store.json'),
       path.join(userData, 'primex-prism-store.json'),
@@ -137,6 +144,10 @@ export class AppStore {
       theme: 'dark',
       accentColor: '#38bdf8',
       showBookmarksBar: true,
+      showShortcuts: true,
+      shortcutsCompact: false,
+      voicePermissionsAllowed: true,
+      pinNewExtensions: true,
       searchEngine: 'google',
       cols: 1,
       rows: 1,
@@ -227,10 +238,19 @@ export class AppStore {
           ? parsed.accentColor
           : defaults.accentColor,
         showBookmarksBar: typeof parsed.showBookmarksBar === 'boolean' ? parsed.showBookmarksBar : true,
+        showShortcuts: typeof parsed.showShortcuts === 'boolean' ? parsed.showShortcuts : true,
+        shortcutsCompact: typeof parsed.shortcutsCompact === 'boolean' ? parsed.shortcutsCompact : false,
+        voicePermissionsAllowed:
+          typeof parsed.voicePermissionsAllowed === 'boolean' ? parsed.voicePermissionsAllowed : true,
+        pinNewExtensions: typeof parsed.pinNewExtensions === 'boolean' ? parsed.pinNewExtensions : true,
+        githubVault:
+          parsed.githubVault && typeof parsed.githubVault === 'object' ? parsed.githubVault : undefined,
         searchEngine:
           parsed.searchEngine === 'duckduckgo' ||
           parsed.searchEngine === 'bing' ||
-          parsed.searchEngine === 'brave'
+          parsed.searchEngine === 'brave' ||
+          parsed.searchEngine === 'yahoo' ||
+          parsed.searchEngine === 'ecosia'
             ? parsed.searchEngine
             : 'google',
         slots: slotsObj
@@ -283,6 +303,39 @@ export class AppStore {
   public setShowBookmarksBar(show: boolean): void {
     this.data.showBookmarksBar = show;
     this.scheduleSave();
+  }
+
+  public setShowShortcuts(show: boolean): void {
+    this.data.showShortcuts = show;
+    this.scheduleSave();
+  }
+
+  public setShortcutsCompact(compact: boolean): void {
+    this.data.shortcutsCompact = compact;
+    this.scheduleSave();
+  }
+
+  public setVoicePermissionsAllowed(allowed: boolean): void {
+    this.data.voicePermissionsAllowed = allowed;
+    this.scheduleSave();
+  }
+
+  public setPinNewExtensions(pin: boolean): void {
+    this.data.pinNewExtensions = pin;
+    this.scheduleSave();
+  }
+
+  public getGithubVaultConfig(): GithubVaultConfig | undefined {
+    return this.data.githubVault ? { ...this.data.githubVault } : undefined;
+  }
+
+  public setGithubVaultConfig(cfg?: GithubVaultConfig): void {
+    if (!cfg) {
+      delete this.data.githubVault;
+    } else {
+      this.data.githubVault = { ...cfg };
+    }
+    this.flushSync();
   }
 
   public setSearchEngine(engine: SearchEngineId): void {
@@ -528,6 +581,14 @@ export class AppStore {
       (e) => e.path.toLowerCase() !== extPath.toLowerCase()
     );
     this.scheduleSave();
+  }
+
+  public toggleExtensionPin(extPath: string, pinned?: boolean): ExtensionRecord | undefined {
+    const ext = this.data.extensions.find((e) => e.path.toLowerCase() === extPath.toLowerCase());
+    if (!ext) return undefined;
+    ext.pinned = typeof pinned === 'boolean' ? pinned : !Boolean(ext.pinned);
+    this.scheduleSave();
+    return { ...ext };
   }
 
   public setActiveOperator(operatorId: string): void {

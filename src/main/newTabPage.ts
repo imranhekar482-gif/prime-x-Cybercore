@@ -63,6 +63,8 @@ export function renderNewTabHtml(store: AppStore): string {
   const quickLinksJson = JSON.stringify(quickLinksWithIcons).replace(/</g, '\\u003c');
   const searchEngine = data.searchEngine || 'google';
   const sessionMode = data.sessionMode || 'isolated';
+  const showShortcuts = data.showShortcuts !== false;
+  const shortcutsCompact = Boolean(data.shortcutsCompact);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -134,21 +136,37 @@ export function renderNewTabHtml(store: AppStore): string {
     padding: 52px 20px 80px;
     animation: fadeSlideUp 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+  @keyframes aiGlow {
+    0%, 100% { box-shadow: 0 4px 20px rgba(0,0,0,0.28), 0 0 0 1px rgba(168,199,250,0.18); }
+    50% { box-shadow: 0 6px 26px rgba(56,189,248,0.22), 0 0 0 2px rgba(168,199,250,0.42); }
+  }
+  .brand-kicker {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+    background: var(--nt-pill-bg); border: 1px solid var(--nt-border); font-size: 11px; font-weight: 700;
+    letter-spacing: 1px; color: var(--nt-accent); margin-bottom: 10px;
+  }
   .google-wordmark {
-    font-size: 74px; font-weight: 600; letter-spacing: -2px;
-    line-height: 1; margin-bottom: 28px; font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 70px; font-weight: 600; letter-spacing: -2px;
+    line-height: 1; margin-bottom: 24px; font-family: 'Segoe UI', Arial, sans-serif;
   }
   .search-wrap {
     width: min(670px, 92vw);
-    height: 46px;
+    height: 48px;
     background: ${pal.searchBg};
     border: ${pal.searchBorder};
     box-shadow: ${pal.searchShadow};
     border-radius: 999px;
     display: flex; align-items: center;
-    padding: 0 8px 0 16px; gap: 10px;
+    padding: 0 8px 0 16px; gap: 8px;
     transition: transform 0.16s ease, box-shadow 0.16s ease;
+    animation: aiGlow 4s ease-in-out infinite;
   }
+  .mic-btn {
+    width: 32px; height: 32px; border-radius: 50%; border: none; background: transparent;
+    color: #4285f4; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .mic-btn:hover { background: #f1f3f4; }
+  .mic-btn.listening { background: #fce8e6; color: #ea4335; animation: popScaleIn 0.2s ease; }
   .search-wrap:focus-within { transform: translateY(-1px); }
   .search-icon { color: #5f6368; display: inline-flex; align-items: center; flex-shrink: 0; }
   .search-input {
@@ -182,13 +200,22 @@ export function renderNewTabHtml(store: AppStore): string {
   .quick-ai-sub { font-size: 10.5px; color: var(--nt-muted); display: block; font-weight: 400; text-align: left; }
 
   .shortcuts-grid {
-    margin-top: 26px;
-    width: min(620px, 94vw);
+    margin-top: 24px;
+    width: min(656px, 95vw);
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    grid-template-columns: repeat(6, minmax(96px, 1fr));
     gap: 8px 4px;
     justify-items: center;
   }
+  @media (max-width: 680px) {
+    .shortcuts-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  }
+  .show-toggle-btn {
+    margin-top: 10px; padding: 5px 14px; border-radius: 999px;
+    border: 1px solid var(--nt-border); background: var(--nt-pill-bg); color: var(--nt-muted);
+    font-size: 11.5px; font-weight: 600; cursor: pointer; transition: background 0.14s, color 0.14s;
+  }
+  .show-toggle-btn:hover { background: var(--nt-pill-hover); color: var(--nt-text); }
   .shortcut-tile {
     width: 104px; height: 104px; border-radius: 10px;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -380,6 +407,7 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
   <main class="main">
+    <div class="brand-kicker">✦ PRIME X CYBERCORE</div>
     <div class="google-wordmark">${pal.wordmarkHtml}</div>
 
     <form id="search-form" class="search-wrap">
@@ -387,6 +415,9 @@ export function renderNewTabHtml(store: AppStore): string {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
       </span>
       <input id="search-input" class="search-input" type="text" placeholder="Search Google or type a URL" autocomplete="off" spellcheck="false" autofocus />
+      <button type="button" id="voice-btn" class="mic-btn" title="Search by voice">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      </button>
       <button type="button" id="ai-mode-btn" class="ai-mode-btn" title="Google AI Mode">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
         <span>AI Mode</span>
@@ -405,6 +436,7 @@ export function renderNewTabHtml(store: AppStore): string {
     </div>
 
     <div id="shortcuts-grid" class="shortcuts-grid"></div>
+    <button id="shortcuts-show-btn" type="button" class="show-toggle-btn" style="display:none;"></button>
   </main>
 
   <button id="customize-btn" class="customize-btn" type="button">
@@ -440,6 +472,8 @@ export function renderNewTabHtml(store: AppStore): string {
   let shortcuts = ${shortcutsJson};
   const quickLinks = ${quickLinksJson};
   const engine = ${JSON.stringify(searchEngine)};
+  let showShortcuts = ${JSON.stringify(showShortcuts)};
+  let shortcutsCompact = ${JSON.stringify(shortcutsCompact)};
 
   function buildNavUrl(raw) {
     const q = (raw || '').trim();
@@ -452,6 +486,8 @@ export function renderNewTabHtml(store: AppStore): string {
     if (engine === 'duckduckgo') return 'https://duckduckgo.com/?q=' + enc;
     if (engine === 'bing') return 'https://www.bing.com/search?q=' + enc;
     if (engine === 'brave') return 'https://search.brave.com/search?q=' + enc;
+    if (engine === 'yahoo') return 'https://search.yahoo.com/search?p=' + enc;
+    if (engine === 'ecosia') return 'https://www.ecosia.org/search?q=' + enc;
     return 'https://www.google.com/search?q=' + enc;
   }
 
@@ -466,12 +502,12 @@ export function renderNewTabHtml(store: AppStore): string {
     if (q) {
       location.href = 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(q);
     } else {
-      fetch('cybercore://api/open-gemini', { method: 'POST' }).catch(() => { location.href = 'https://gemini.google.com'; });
+      fetch('/__api/open-gemini', { method: 'POST' }).catch(() => { location.href = 'https://gemini.google.com'; });
     }
   });
 
   document.getElementById('nt-ask-gemini-btn').addEventListener('click', () => {
-    fetch('cybercore://api/open-gemini', { method: 'POST' }).catch(() => { location.href = 'https://gemini.google.com'; });
+    fetch('/__api/open-gemini', { method: 'POST' }).catch(() => { location.href = 'https://gemini.google.com'; });
   });
 
   document.querySelectorAll('.quick-ai-pill[data-url]').forEach((btn) => {
@@ -534,8 +570,38 @@ export function renderNewTabHtml(store: AppStore): string {
     accountPopover.classList.remove('open');
   });
 
+  document.getElementById('voice-btn').addEventListener('click', () => {
+    const btn = document.getElementById('voice-btn');
+    const inp = document.getElementById('search-input');
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      inp.placeholder = 'Voice input unavailable — type your search here';
+      inp.focus();
+      return;
+    }
+    try {
+      const rec = new Rec();
+      rec.lang = 'en-US';
+      rec.interimResults = true;
+      btn.classList.add('listening');
+      rec.onresult = (ev) => {
+        const transcript = Array.from(ev.results).map((r) => r[0].transcript).join('');
+        inp.value = transcript;
+        if (ev.results[0] && ev.results[0].isFinal && transcript.trim()) {
+          const u = buildNavUrl(transcript.trim());
+          if (u) location.href = u;
+        }
+      };
+      rec.onend = () => btn.classList.remove('listening');
+      rec.onerror = () => btn.classList.remove('listening');
+      rec.start();
+    } catch {
+      btn.classList.remove('listening');
+    }
+  });
+
   document.getElementById('customize-btn').addEventListener('click', () => {
-    fetch('cybercore://api/open-customize', { method: 'POST' }).catch(() => {});
+    fetch('/__api/open-customize-panel', { method: 'POST' }).catch(() => {});
   });
 
   // Shortcuts CRUD + Emoji/Favicon picker
@@ -578,7 +644,7 @@ export function renderNewTabHtml(store: AppStore): string {
   }
 
   async function mutateShortcuts(payload) {
-    const res = await fetch('cybercore://api/shortcuts', {
+    const res = await fetch('/__api/shortcuts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload)
@@ -610,9 +676,27 @@ export function renderNewTabHtml(store: AppStore): string {
     closeShortcutDialog();
   });
 
+  const showBtn = document.getElementById('shortcuts-show-btn');
+  showBtn.addEventListener('click', async () => {
+    shortcutsCompact = !shortcutsCompact;
+    renderShortcuts();
+    await fetch('/__api/customize', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ shortcutsCompact })
+    }).catch(() => {});
+  });
+
   function renderShortcuts() {
     grid.innerHTML = '';
-    shortcuts.forEach((sc) => {
+    if (!showShortcuts) {
+      grid.style.display = 'none';
+      showBtn.style.display = 'none';
+      return;
+    }
+    grid.style.display = 'grid';
+    const visibleList = shortcutsCompact ? shortcuts.slice(0, 5) : shortcuts;
+    visibleList.forEach((sc) => {
       const tile = document.createElement('div');
       tile.className = 'shortcut-tile';
       tile.title = sc.url;
@@ -663,6 +747,13 @@ export function renderNewTabHtml(store: AppStore): string {
     addTile.innerHTML = '<div class="shortcut-circle" style="font-size:24px;font-weight:400;">+</div><div class="shortcut-title">Add shortcut</div>';
     addTile.addEventListener('click', () => openShortcutDialog(null));
     grid.appendChild(addTile);
+
+    if (shortcuts.length > 5) {
+      showBtn.style.display = 'inline-flex';
+      showBtn.textContent = shortcutsCompact ? 'Show more (' + shortcuts.length + ')' : 'Show less';
+    } else {
+      showBtn.style.display = 'none';
+    }
   }
 
   renderShortcuts();

@@ -20,6 +20,7 @@ import {
   SecretNoteEntry,
   SessionMode,
   SidePanelBoundsPayload,
+  SidePanelMode,
   SlotBoundsPayload,
   SlotRuntimeState,
   ThemeMode,
@@ -48,7 +49,9 @@ export interface GridApi {
   updateNewTabShortcut: (id: string, title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
   removeNewTabShortcut: (id: string) => Promise<NewTabShortcut[]>;
   reloadGeminiPanel: () => Promise<void>;
-  openFloatingPopup: (kind: 'menu' | 'apps' | 'account', rightOffset?: number, topOffset?: number) => Promise<void>;
+  setSidePanelMode: (mode: SidePanelMode) => Promise<void>;
+  openIncognitoWindow: () => Promise<void>;
+  openFloatingPopup: (kind: 'menu' | 'apps' | 'account' | 'extensions', rightOffset?: number, topOffset?: number) => Promise<void>;
   popupExec: (payload: { cmd: string; arg?: unknown }) => Promise<{ ok: boolean }>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
@@ -107,6 +110,7 @@ export interface GridApi {
   reloadExtension: (extPath: string) => Promise<ExtensionRecord[]>;
   openExtensionPopup: (slotId: number, extPath: string, preferOptions?: boolean) => Promise<{ ok: boolean; message?: string }>;
   removeExtension: (extPath: string) => Promise<ExtensionRecord[]>;
+  toggleExtensionPin: (extPath: string, pinned?: boolean) => Promise<ExtensionRecord[]>;
   listExtensions: () => Promise<ExtensionRecord[]>;
 
   switchOperator: (operatorId: string) => Promise<AppConfigSnapshot>;
@@ -126,6 +130,8 @@ export interface GridApi {
   onShortcutsUpdated: (callback: (shortcuts: NewTabShortcut[]) => void) => () => void;
   onOpenCustomize: (callback: () => void) => () => void;
   onOpenGeminiPanel: (callback: () => void) => () => void;
+  onOpenSidePanel: (callback: (payload: { mode: SidePanelMode }) => void) => () => void;
+  onConfigRefresh: (callback: () => void) => () => void;
   onSnapshotRefresh: (callback: () => void) => () => void;
   onOpenModalKind: (callback: (kind: string) => void) => () => void;
   onTriggerAction: (callback: (action: string) => void) => () => void;
@@ -152,6 +158,8 @@ const api: GridApi = {
   updateNewTabShortcut: (id, title, url, icon) => ipcRenderer.invoke('shortcuts:update', id, title, url, icon),
   removeNewTabShortcut: (id) => ipcRenderer.invoke('shortcuts:remove', id),
   reloadGeminiPanel: () => ipcRenderer.invoke('gemini:reload'),
+  setSidePanelMode: (mode) => ipcRenderer.invoke('ui:setSidePanelMode', mode),
+  openIncognitoWindow: () => ipcRenderer.invoke('browser:openIncognito'),
   openFloatingPopup: (kind, rightOffset = 12, topOffset = 76) =>
     ipcRenderer.invoke('popup:open', kind, rightOffset, topOffset),
   popupExec: (payload) => ipcRenderer.invoke('popup:exec', payload),
@@ -212,6 +220,7 @@ const api: GridApi = {
   openExtensionPopup: (slotId, extPath, preferOptions = false) =>
     ipcRenderer.invoke('ext:openPopup', slotId, extPath, preferOptions),
   removeExtension: (extPath) => ipcRenderer.invoke('ext:remove', extPath),
+  toggleExtensionPin: (extPath, pinned) => ipcRenderer.invoke('ext:togglePin', extPath, pinned),
   listExtensions: () => ipcRenderer.invoke('ext:list'),
 
   switchOperator: (operatorId) => ipcRenderer.invoke('workspace:switchOperator', operatorId),
@@ -277,6 +286,19 @@ const api: GridApi = {
     const listener = () => callback();
     ipcRenderer.on('ui:openGeminiPanel', listener);
     return () => ipcRenderer.removeListener('ui:openGeminiPanel', listener);
+  },
+
+  onOpenSidePanel: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { mode: SidePanelMode }) =>
+      callback(payload);
+    ipcRenderer.on('ui:openSidePanel', listener);
+    return () => ipcRenderer.removeListener('ui:openSidePanel', listener);
+  },
+
+  onConfigRefresh: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('ui:configRefresh', listener);
+    return () => ipcRenderer.removeListener('ui:configRefresh', listener);
   },
 
   onSnapshotRefresh: (callback) => {

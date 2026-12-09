@@ -126,7 +126,7 @@ const obfRenderer = obfuscateFile(rendererTmp, rendererTmp);
 // Verify obfuscated mainCore exports initCyberApp cleanly inside Function()
 const testMod = { exports: {} };
 const mockElectron = {
-  app: { isReady: () => true, on: () => {}, commandLine: { appendSwitch: () => {} } },
+  app: { isReady: () => true, on: () => {}, getVersion: () => '2.1.0', getPath: () => '.', commandLine: { appendSwitch: () => {} } },
   BaseWindow: { getAllWindows: () => [] },
   BrowserWindow: { getAllWindows: () => [] },
   dialog: {},
@@ -135,6 +135,7 @@ const mockElectron = {
   MenuItem: class {},
   nativeImage: { createFromPath: () => ({}) },
   protocol: { registerSchemesAsPrivileged: () => {} },
+  safeStorage: { isEncryptionAvailable: () => false, encryptString: (s) => Buffer.from(s), decryptString: (b) => b.toString() },
   session: { defaultSession: { protocol: { isProtocolHandled: () => false, handle: () => {} } } },
   WebContentsView: {}
 };

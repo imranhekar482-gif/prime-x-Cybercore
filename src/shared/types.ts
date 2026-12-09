@@ -1,6 +1,25 @@
 export type ThemeMode = 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
 
-export type SearchEngineId = 'google' | 'duckduckgo' | 'bing' | 'brave';
+export type SearchEngineId = 'google' | 'duckduckgo' | 'bing' | 'brave' | 'yahoo' | 'ecosia';
+
+export type SidePanelMode = 'gemini' | 'customize';
+
+export interface GithubVaultConfig {
+  owner: string;
+  repo: string;
+  branch: string;
+  folder: string;
+  encryptedToken?: string;
+}
+
+export interface GithubVaultEntry {
+  name: string;
+  path: string;
+  size: number;
+  sha: string;
+  type: 'file' | 'dir';
+  downloadUrl?: string;
+}
 
 export type AddressTargetMode = 'selected' | 'all';
 
@@ -80,6 +99,7 @@ export interface ExtensionRecord {
   hostPermissions?: string[];
   hasServiceWorker?: boolean;
   enabled: boolean;
+  pinned?: boolean;
   loadedSlots: number;
   targetSlots?: 'all' | number[];
   popupPath?: string;
@@ -166,6 +186,10 @@ export interface AppConfigSnapshot {
   theme: ThemeMode;
   accentColor: string;
   showBookmarksBar: boolean;
+  showShortcuts: boolean;
+  shortcutsCompact: boolean;
+  voicePermissionsAllowed: boolean;
+  githubVaultConnected: boolean;
   searchEngine: SearchEngineId;
   hasPin: boolean;
   isLocked: boolean;
