@@ -12,44 +12,59 @@
 </head>
 <body>
   <div id="app-shell">
-    <!-- Top Chrome-Style Titlebar (No version badge on top) -->
+    <!-- Row 1: Chrome-Style Tab Strip + Quick Actions -->
     <header id="titlebar">
       <div class="titlebar-left">
-        <div class="brand">
+        <div class="brand" title="PRIME X CYBERCORE™">
           <span class="brand-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="url(#pxBg)" stroke="url(#pxRim)" stroke-width="1.1"/>
-              <path d="M10.4 13.6L6.6 17.5H9.2L11.7 14.9L10.4 13.6Z" fill="url(#pxTeal)"/>
-              <path d="M17.4 6.5H14.8L12.3 9.1L13.6 10.4L17.4 6.5Z" fill="url(#pxTeal)"/>
-              <path d="M6.5 6.5H9.3L14.2 11.7L12.9 13L6.5 6.5Z" fill="url(#pxSilver)"/>
-              <path d="M14.7 17.5H17.5L13.5 13.3L12.2 14.6L14.7 17.5Z" fill="url(#pxSilver)"/>
+              <circle cx="12" cy="12" r="10.8" fill="url(#coreBg)" stroke="url(#coreRim)" stroke-width="0.9"/>
+              <path d="M15.4 5.4C10.9 4.5 6.6 7.5 6.2 12.1C5.9 15.6 8.3 18.6 11.7 19.1C9.1 17.7 8.1 14.5 9.1 11.4C10.1 8.5 12.8 6.5 15.4 5.4Z" fill="url(#coreCyan)"/>
+              <path d="M8.6 18.6C13.1 19.5 17.4 16.5 17.8 11.9C18.1 8.4 15.7 5.4 12.3 4.9C14.9 6.3 15.9 9.5 14.9 12.6C13.9 15.5 11.2 17.5 8.6 18.6Z" fill="url(#coreSilver)"/>
+              <circle cx="12" cy="12" r="3.1" fill="url(#coreSphere)" stroke="#6366f1" stroke-opacity="0.65" stroke-width="0.7"/>
               <defs>
-                <linearGradient id="pxBg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#1b222c"/>
-                  <stop offset="1" stop-color="#0d1117"/>
+                <linearGradient id="coreBg" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#222a38"/>
+                  <stop offset="1" stop-color="#0d1118"/>
                 </linearGradient>
-                <linearGradient id="pxRim" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                <linearGradient id="coreRim" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
                   <stop stop-color="#94a3b8" stop-opacity="0.7"/>
-                  <stop offset="1" stop-color="#334155" stop-opacity="0.5"/>
+                  <stop offset="1" stop-color="#334155" stop-opacity="0.4"/>
                 </linearGradient>
-                <linearGradient id="pxSilver" x1="6.5" y1="6.5" x2="17.5" y2="17.5" gradientUnits="userSpaceOnUse">
+                <linearGradient id="coreCyan" x1="6" y1="6" x2="15" y2="18" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#67e8f9"/>
+                  <stop offset="1" stop-color="#0284c7"/>
+                </linearGradient>
+                <linearGradient id="coreSilver" x1="9" y1="5" x2="18" y2="18" gradientUnits="userSpaceOnUse">
                   <stop stop-color="#f8fafc"/>
                   <stop offset="1" stop-color="#94a3b8"/>
                 </linearGradient>
-                <linearGradient id="pxTeal" x1="6.6" y1="17.5" x2="17.4" y2="6.5" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#67e8f9"/>
-                  <stop offset="1" stop-color="#0891b2"/>
-                </linearGradient>
+                <radialGradient id="coreSphere" cx="0.38" cy="0.35" r="0.65">
+                  <stop stop-color="#64748b"/>
+                  <stop offset="0.55" stop-color="#1e293b"/>
+                  <stop offset="1" stop-color="#0b1020"/>
+                </radialGradient>
               </defs>
             </svg>
           </span>
-          <span class="brand-name">PRIME X CYBERCORE</span>
-          <span class="brand-role-pill">TM</span>
         </div>
 
-        <div class="tab-count-bar no-drag" title="Open 1 to 15 simultaneous tabs">
-          <span class="tab-bar-label">Tabs:</span>
-          <button class="preset-btn" data-cols="1" data-rows="1">1</button>
+        <div id="chrome-tab-strip" class="chrome-tab-strip no-drag" role="tablist" aria-label="Browser Tabs"></div>
+
+        <button id="new-tab-btn" class="new-tab-btn no-drag" title="New Tab (Ctrl+T)" aria-label="New Tab">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+
+      <div class="titlebar-right no-drag">
+        <button id="ask-gemini-btn" class="ask-gemini-btn" title="Open Gemini Online (gemini.google.com)">
+          <svg class="ui-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+          <span>Ask Gemini</span>
+        </button>
+
+        <div class="tab-count-bar" title="Switch between Chrome Single View (1) and Multi-Tab Split Grid (2-15)">
+          <span class="tab-bar-label">Grid:</span>
+          <button class="preset-btn" data-cols="1" data-rows="1" title="Chrome Single Tab Mode">1</button>
           <button class="preset-btn" data-cols="2" data-rows="1">2</button>
           <button class="preset-btn" data-cols="2" data-rows="2">4</button>
           <button class="preset-btn" data-cols="5" data-rows="1">5</button>
@@ -57,22 +72,6 @@
           <button class="preset-btn" data-cols="5" data-rows="2">10</button>
           <button class="preset-btn" data-cols="5" data-rows="3">15</button>
         </div>
-
-        <button id="grid-summary-badge" class="status-badge status-badge-btn no-drag" title="Click to switch between Isolated Per-Tab Data and Shared Login Session">4 Tabs • Isolated</button>
-      </div>
-
-      <div class="titlebar-right no-drag">
-        <button id="vault-quick-btn" class="icon-text-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)" aria-label="Secret Vault">
-          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        </button>
-        <button id="customize-quick-btn" class="icon-text-btn" title="Customize Appearance &amp; Themes" aria-label="Customize Appearance">
-          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-        </button>
-        <button id="theme-toggle-btn" class="icon-text-btn" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
-          <span id="theme-icon" class="svg-wrap">
-            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          </span>
-        </button>
 
         <div class="win-controls">
           <button id="win-min-btn" class="win-btn" title="Minimize" aria-label="Minimize">&#x2013;</button>
@@ -82,7 +81,7 @@
       </div>
     </header>
 
-    <!-- Chrome-Style Omnibox & Navigation Toolbar -->
+    <!-- Row 2: Chrome-Style Omnibox & Navigation Toolbar -->
     <section id="global-toolbar">
       <div class="omnibox-group">
         <div class="global-nav-btns">
@@ -95,29 +94,28 @@
           <button id="global-reload-btn" class="nav-round-btn" title="Reload (Active Tab)" aria-label="Reload">
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
           </button>
-          <button id="global-home-btn" class="nav-round-btn" title="Home (Google)" aria-label="Home">
+          <button id="global-home-btn" class="nav-round-btn" title="New Tab / Home" aria-label="Home">
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           </button>
         </div>
 
-        <span id="selected-slot-pill" class="slot-focus-pill" title="Active tab">Tab #1</span>
+        <span id="selected-slot-pill" class="slot-focus-pill hidden" title="Active tab">Tab #1</span>
 
         <form id="global-url-form" class="global-url-form">
           <button type="button" id="search-engine-badge" class="google-g-badge" title="Search Engine (Click to change)">G</button>
           <input
             id="global-url-input"
             type="text"
-            placeholder="Search Google or type a URL..."
+            placeholder="Search Google or type a URL"
             autocomplete="off"
             spellcheck="false"
           />
           <button type="button" id="bookmark-star-btn" class="omnibox-star-btn" title="Bookmark this tab (Ctrl+D)" aria-label="Bookmark">
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </button>
-          <button type="submit" class="go-pill-btn">Go</button>
         </form>
 
-        <div class="mode-toggle" role="group" aria-label="Address Target Mode">
+        <div id="target-mode-group" class="mode-toggle hidden" role="group" aria-label="Address Target Mode">
           <button id="mode-selected-btn" class="seg-btn active" data-mode="selected" title="Open in Active Tab">
             This Tab
           </button>
@@ -133,9 +131,21 @@
           <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
           <span id="ext-count-badge" class="mini-count">0</span>
         </button>
-        <button id="google-apps-btn" class="chrome-icon-btn" title="Google Apps" aria-label="Google Apps">
+        <button id="vault-quick-btn" class="nav-round-btn" title="Secret Vault &amp; Privacy Lock (Ctrl+Shift+L)" aria-label="Secret Vault">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+        <button id="customize-quick-btn" class="nav-round-btn" title="Customize Appearance &amp; Themes" aria-label="Customize Appearance">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <button id="theme-toggle-btn" class="nav-round-btn" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+          <span id="theme-icon" class="svg-wrap">
+            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </span>
+        </button>
+        <button id="google-apps-btn" class="nav-round-btn" title="Google Apps" aria-label="Google Apps">
           <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></svg>
         </button>
+        <button id="grid-summary-badge" class="status-badge status-badge-btn" title="Session Mode (Isolated Per-Tab vs Shared Login)">Isolated</button>
         <button id="global-menu-btn" class="chrome-dots-btn" title="Customize &amp; control PRIME X CYBERCORE™" aria-label="Browser Menu">
           <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           <span id="menu-update-dot" class="menu-update-dot hidden"></span>

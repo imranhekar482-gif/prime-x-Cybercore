@@ -13,6 +13,7 @@ import {
   WorkspacePreset
 } from '../shared/types';
 import { AppStore } from './store';
+import { renderNewTabHtml } from './newTabPage';
 
 export const MAX_SLOTS = 15;
 export const SHARED_PARTITION = 'persist:cybercore-shared';
@@ -39,9 +40,9 @@ interface SessionExtensionsShim {
 export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId = 'google'): string {
   const trimmed = rawInput.trim();
   if (!trimmed) {
-    return 'https://www.google.com';
+    return 'cybercore://newtab';
   }
-  if (/^(https?:\/\/|about:|file:\/\/)/i.test(trimmed)) {
+  if (/^(https?:\/\/|cybercore:\/\/|about:|file:\/\/)/i.test(trimmed)) {
     return trimmed;
   }
   const looksLikeDomainOrIp =
@@ -73,6 +74,7 @@ export class GridManager {
   private downloadAttachedSlots = new Set<number>();
   private extensionBridges = new Map<Electron.Session, ElectronChromeExtensions>();
   private sessionExtensionsLoaded = new WeakMap<Electron.Session, Set<string>>();
+  private cyberProtocolSessions = new WeakSet<Electron.Session>();
   private auxWindows = new Set<BrowserWindow>();
 
   constructor(win: BrowserWindow, store: AppStore) {
@@ -82,11 +84,82 @@ export class GridManager {
     this.attachProxyLoginHandler();
     if (this.getSessionMode() === 'shared') {
       const sharedSes = this.getSharedSession();
+      this.attachCyberProtocolToSession(sharedSes);
       this.ensureExtensionBridge(sharedSes);
       void this.loadAllEnabledExtensionsIntoSession(sharedSes);
     } else {
       const selectedId = this.store.getState().selectedSlotId || 1;
-      this.ensureExtensionBridge(this.getSlotSession(selectedId));
+      const ses = this.getSlotSession(selectedId);
+      this.attachCyberProtocolToSession(ses);
+      this.ensureExtensionBridge(ses);
+    }
+  }
+
+  private attachCyberProtocolToSession(ses: Electron.Session): void {
+    if (ses === session.defaultSession || this.cyberProtocolSessions.has(ses)) return;
+    if (ses.protocol.isProtocolHandled('cybercore')) {
+      this.cyberProtocolSessions.add(ses);
+      return;
+    }
+    this.cyberProtocolSessions.add(ses);
+
+    try {
+      ses.protocol.handle('cybercore', async (request) => {
+      try {
+        const urlObj = new URL(request.url);
+        if (urlObj.hostname === 'newtab') {
+          return new Response(renderNewTabHtml(this.store), {
+            headers: { 'content-type': 'text/html; charset=utf-8' }
+          });
+        }
+
+        if (urlObj.hostname === 'api') {
+          const ref = request.referrer || '';
+          const site = request.headers.get('sec-fetch-site') || '';
+          if (!ref.startsWith('cybercore://newtab') && site !== 'same-origin') {
+            return new Response('Forbidden', { status: 403 });
+          }
+
+          if (urlObj.pathname === '/shortcuts' && request.method === 'POST') {
+            const rawBody = await request.text();
+            const body = JSON.parse(rawBody || '{}') as {
+              action?: string;
+              id?: string;
+              title?: string;
+              url?: string;
+            };
+            let updated = this.store.getNewTabShortcuts();
+            if (body.action === 'add' && body.url) {
+              updated = this.store.addNewTabShortcut(body.title || '', body.url);
+            } else if (body.action === 'update' && body.id) {
+              updated = this.store.updateNewTabShortcut(body.id, body.title || '', body.url || '');
+            } else if (body.action === 'remove' && body.id) {
+              updated = this.store.removeNewTabShortcut(body.id);
+            }
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:shortcutsUpdated', updated);
+            }
+            return new Response(JSON.stringify(updated), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (urlObj.pathname === '/open-customize' && request.method === 'POST') {
+            if (!this.win.isDestroyed()) {
+              this.win.webContents.send('ui:openCustomize');
+            }
+            return new Response('{"ok":true}', {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+        }
+      } catch {
+        // Ignore malformed requests
+      }
+      return new Response('Not Found', { status: 404 });
+      });
+    } catch {
+      // Ignore if protocol was already registered
     }
   }
 
@@ -144,7 +217,7 @@ export class GridManager {
     const bridge = new ElectronChromeExtensions({
       session: ses,
       createTab: async (details) => {
-        const requestedUrl = details.url ? details.url : 'https://www.google.com';
+        const requestedUrl = details.url ? details.url : 'cybercore://newtab';
         const wantActive = details.active !== false;
 
         // Try placing into an idle visible grid slot that shares THIS exact session
@@ -158,6 +231,7 @@ export class GridManager {
             !candidate.state.isSleeping &&
             (currentUrl === '' ||
               currentUrl === 'about:blank' ||
+              currentUrl === 'cybercore://newtab' ||
               currentUrl === 'https://www.google.com' ||
               currentUrl === 'https://www.google.com/?gws_rd=ssl');
 
@@ -323,6 +397,7 @@ export class GridManager {
 
     if (mode === 'shared') {
       const sharedSes = this.getSharedSession();
+      this.attachCyberProtocolToSession(sharedSes);
       this.ensureExtensionBridge(sharedSes);
       await this.loadAllEnabledExtensionsIntoSession(sharedSes);
     }
@@ -351,6 +426,7 @@ export class GridManager {
     }
 
     const persisted = this.store.getSlotData(slotId);
+    const initUrl = persisted.url || 'cybercore://newtab';
     const slot: ManagedSlot = {
       slotId,
       partition: this.getPartitionName(slotId),
@@ -359,8 +435,8 @@ export class GridManager {
       extensionsLoaded: new Set<string>(),
       state: {
         slotId,
-        url: persisted.url || 'https://www.google.com',
-        title: `Slot #${slotId}`,
+        url: initUrl,
+        title: initUrl.startsWith('cybercore://newtab') ? 'New Tab' : `Tab #${slotId}`,
         isLoading: false,
         canGoBack: false,
         canGoForward: false,
@@ -374,7 +450,9 @@ export class GridManager {
       }
     };
     this.slots.set(slotId, slot);
-    this.ensureExtensionBridge(this.getSlotSession(slotId));
+    const ses = this.getSlotSession(slotId);
+    this.attachCyberProtocolToSession(ses);
+    this.ensureExtensionBridge(ses);
     return slot;
   }
 
@@ -487,12 +565,24 @@ export class GridManager {
   }
 
   public enqueueSlots(slotIds: number[]): void {
-    let added = false;
+    const freshIds: number[] = [];
     for (const slotId of slotIds) {
       const slot = this.ensureSlotRecord(slotId);
       if (slot.state.isSleeping || slot.state.isInitialized || this.initQueue.includes(slotId)) {
         continue;
       }
+      freshIds.push(slotId);
+    }
+
+    // Single-tab interactive opens start instantaneously with 0ms stagger (Chrome speed)
+    if (freshIds.length === 1 && !this.queueRunning) {
+      void this.initializeSlotView(freshIds[0]);
+      return;
+    }
+
+    let added = false;
+    for (const slotId of freshIds) {
+      const slot = this.ensureSlotRecord(slotId);
       slot.state.isQueued = true;
       this.initQueue.push(slotId);
       this.emitSlotUpdate(slotId);
@@ -530,6 +620,7 @@ export class GridManager {
     }
 
     const ses = this.getSlotSession(slotId);
+    this.attachCyberProtocolToSession(ses);
     this.attachDownloadHandler(slotId, ses);
 
     // Ensure Chrome extension bridge & preloads are attached BEFORE creating WebContentsView
@@ -634,13 +725,16 @@ export class GridManager {
 
     const recordNavigation = (navUrl: string) => {
       if (!navUrl || navUrl === 'about:blank') return;
-      const title = wc.getTitle() || navUrl;
+      const isNewTab = navUrl.startsWith('cybercore://newtab');
+      const title = isNewTab ? 'New Tab' : wc.getTitle() || navUrl;
       slot.state.url = navUrl;
       slot.state.title = title;
       slot.state.canGoBack = wc.navigationHistory.canGoBack();
       slot.state.canGoForward = wc.navigationHistory.canGoForward();
       this.store.setSlotUrl(slotId, navUrl);
-      this.store.appendSlotHistory(slotId, navUrl, title);
+      if (!isNewTab) {
+        this.store.appendSlotHistory(slotId, navUrl, title);
+      }
       slot.state.historyCount = this.store.getSlotHistory(slotId).length;
       this.emitSlotUpdate(slotId);
     };
@@ -656,8 +750,12 @@ export class GridManager {
     });
 
     wc.on('page-title-updated', (_event, title) => {
-      slot.state.title = title || slot.state.url;
-      this.store.updateLatestHistoryTitle(slotId, slot.state.url, title);
+      if (slot.state.url.startsWith('cybercore://newtab')) {
+        slot.state.title = 'New Tab';
+      } else {
+        slot.state.title = title || slot.state.url;
+        this.store.updateLatestHistoryTitle(slotId, slot.state.url, title);
+      }
       this.emitSlotUpdate(slotId);
     });
 
@@ -1550,6 +1648,84 @@ export class GridManager {
         slot.view.webContents.loadURL(normalizeUrlInput(targetUrl)).catch(() => undefined);
       }
       this.emitSlotUpdate(slotId);
+    }
+  }
+
+  public async createNewTab(targetUrl = 'cybercore://newtab'): Promise<number | null> {
+    const data = this.store.getState();
+    const open = [...data.openTabIds];
+    let nextId: number | null = null;
+    for (let id = 1; id <= MAX_SLOTS; id++) {
+      if (!open.includes(id)) {
+        nextId = id;
+        break;
+      }
+    }
+    if (nextId === null) {
+      return null;
+    }
+
+    open.push(nextId);
+    this.store.setOpenTabIds(open);
+    this.store.setSelectedSlotId(nextId);
+
+    const slot = this.ensureSlotRecord(nextId);
+    const normalized = normalizeUrlInput(targetUrl, data.searchEngine);
+    slot.state.url = normalized;
+    slot.state.title = normalized.startsWith('cybercore://newtab') ? 'New Tab' : normalized;
+    slot.state.isSleeping = false;
+    slot.state.isHidden = false;
+    slot.state.favicon = undefined;
+    this.store.setSlotUrl(nextId, normalized);
+    this.emitSlotUpdate(nextId);
+
+    if (slot.view && !slot.view.webContents.isDestroyed()) {
+      void slot.view.webContents.loadURL(normalized).catch(() => undefined);
+    } else {
+      void this.initializeSlotView(nextId);
+    }
+    return nextId;
+  }
+
+  public closeTab(slotId: number): number {
+    const data = this.store.getState();
+    const open = [...data.openTabIds];
+    if (open.length <= 1) {
+      const onlyId = open[0] || 1;
+      void this.navigateSlot(onlyId, 'cybercore://newtab');
+      this.store.setSelectedSlotId(onlyId);
+      return onlyId;
+    }
+
+    const idx = open.indexOf(slotId);
+    const nextOpen = open.filter((id) => id !== slotId);
+    this.store.setOpenTabIds(nextOpen);
+
+    let nextSelected = data.selectedSlotId;
+    if (nextSelected === slotId || !nextOpen.includes(nextSelected)) {
+      const fallbackIdx = Math.max(0, Math.min(nextOpen.length - 1, idx));
+      nextSelected = nextOpen[fallbackIdx] || nextOpen[0];
+      this.store.setSelectedSlotId(nextSelected);
+    }
+
+    // Free closed tab view & reset default URL for clean reopen later
+    this.sleepSlot(slotId);
+    const closedSlot = this.slots.get(slotId);
+    if (closedSlot) {
+      closedSlot.state.url = 'cybercore://newtab';
+      closedSlot.state.title = 'New Tab';
+      closedSlot.state.favicon = undefined;
+      closedSlot.state.isSleeping = false;
+    }
+    this.store.setSlotUrl(slotId, 'cybercore://newtab');
+    return nextSelected;
+  }
+
+  public refreshOpenNewTabs(): void {
+    for (const slot of this.slots.values()) {
+      if (slot.view && !slot.view.webContents.isDestroyed() && slot.state.url.startsWith('cybercore://newtab')) {
+        slot.view.webContents.reload();
+      }
     }
   }
 

@@ -12,6 +12,7 @@ import {
   ExtensionRecord,
   FindResultPayload,
   HistoryEntry,
+  NewTabShortcut,
   OperatorProfile,
   ProxyConfig,
   SearchEngineId,
@@ -40,6 +41,11 @@ export interface GridApi {
   setSearchEngine: (engine: SearchEngineId) => Promise<void>;
   addBookmark: (title: string, url: string) => Promise<BookmarkEntry[]>;
   removeBookmark: (id: string) => Promise<BookmarkEntry[]>;
+  createTab: (url?: string) => Promise<AppConfigSnapshot>;
+  closeTab: (slotId: number) => Promise<AppConfigSnapshot>;
+  addNewTabShortcut: (title: string, url: string) => Promise<NewTabShortcut[]>;
+  updateNewTabShortcut: (id: string, title: string, url: string) => Promise<NewTabShortcut[]>;
+  removeNewTabShortcut: (id: string) => Promise<NewTabShortcut[]>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
   setSessionMode: (mode: SessionMode) => Promise<AppConfigSnapshot>;
@@ -109,6 +115,8 @@ export interface GridApi {
   onDownloadUpdated: (callback: (entry: DownloadEntry) => void) => () => void;
   onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => () => void;
   onUpdateStatus: (callback: (status: UpdateStatusPayload) => void) => () => void;
+  onShortcutsUpdated: (callback: (shortcuts: NewTabShortcut[]) => void) => () => void;
+  onOpenCustomize: (callback: () => void) => () => void;
 }
 
 const api: GridApi = {
@@ -126,6 +134,11 @@ const api: GridApi = {
   setSearchEngine: (engine) => ipcRenderer.invoke('ui:setSearchEngine', engine),
   addBookmark: (title, url) => ipcRenderer.invoke('bookmarks:add', title, url),
   removeBookmark: (id) => ipcRenderer.invoke('bookmarks:remove', id),
+  createTab: (url) => ipcRenderer.invoke('tabs:create', url),
+  closeTab: (slotId) => ipcRenderer.invoke('tabs:close', slotId),
+  addNewTabShortcut: (title, url) => ipcRenderer.invoke('shortcuts:add', title, url),
+  updateNewTabShortcut: (id, title, url) => ipcRenderer.invoke('shortcuts:update', id, title, url),
+  removeNewTabShortcut: (id) => ipcRenderer.invoke('shortcuts:remove', id),
   setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
   setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
   setSessionMode: (mode) => ipcRenderer.invoke('ui:setSessionMode', mode),
@@ -229,6 +242,19 @@ const api: GridApi = {
       callback(status);
     ipcRenderer.on('updater:status', listener);
     return () => ipcRenderer.removeListener('updater:status', listener);
+  },
+
+  onShortcutsUpdated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, shortcuts: NewTabShortcut[]) =>
+      callback(shortcuts);
+    ipcRenderer.on('ui:shortcutsUpdated', listener);
+    return () => ipcRenderer.removeListener('ui:shortcutsUpdated', listener);
+  },
+
+  onOpenCustomize: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('ui:openCustomize', listener);
+    return () => ipcRenderer.removeListener('ui:openCustomize', listener);
   }
 };
 

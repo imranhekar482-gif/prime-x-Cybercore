@@ -23,7 +23,7 @@ const api = window.gridApi;
 let state: AppConfigSnapshot;
 let boundsRafPending = false;
 let modalOpen = false;
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.7' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '1.0.8' };
 
 interface PaneDomRefs {
   frame: HTMLDivElement;
@@ -42,6 +42,10 @@ interface PaneDomRefs {
 const paneRefs = new Map<number, PaneDomRefs>();
 
 // Top shell elements
+const chromeTabStrip = document.getElementById('chrome-tab-strip') as HTMLDivElement;
+const newTabBtn = document.getElementById('new-tab-btn') as HTMLButtonElement;
+const askGeminiBtn = document.getElementById('ask-gemini-btn') as HTMLButtonElement;
+const targetModeGroup = document.getElementById('target-mode-group') as HTMLDivElement;
 const gridSummaryBadge = document.getElementById('grid-summary-badge') as HTMLButtonElement;
 const vaultQuickBtn = document.getElementById('vault-quick-btn') as HTMLButtonElement;
 const customizeQuickBtn = document.getElementById('customize-quick-btn') as HTMLButtonElement;
@@ -196,8 +200,90 @@ function uiIcon(name: UiIconName, size = 14): string {
 }
 
 function getVisibleSlotIds(): number[] {
+  if (state.cols === 1 && state.rows === 1) {
+    return state.openTabIds && state.openTabIds.length > 0 ? [...state.openTabIds] : [1];
+  }
   const count = state.cols * state.rows;
   return Array.from({ length: count }, (_, idx) => idx + 1);
+}
+
+function formatOmniboxUrl(url?: string): string {
+  const clean = (url || '').trim();
+  if (!clean || clean === 'about:blank' || clean.startsWith('cybercore://newtab')) {
+    return '';
+  }
+  return clean;
+}
+
+function renderChromeTabStrip(): void {
+  if (!chromeTabStrip || !state) return;
+  chromeTabStrip.innerHTML = '';
+
+  const isSingleMode = state.cols === 1 && state.rows === 1;
+  const tabIds = getVisibleSlotIds();
+
+  for (const slotId of tabIds) {
+    const slot = state.slots[slotId];
+    const isActive = slotId === state.selectedSlotId;
+    const rawTitle = slot?.title || '';
+    const isNewTab = !slot?.url || slot.url.startsWith('cybercore://newtab');
+    const displayTitle = isNewTab ? 'New Tab' : rawTitle && rawTitle !== `Slot #${slotId}` ? rawTitle : `Tab ${slotId}`;
+
+    const tab = document.createElement('div');
+    tab.className = `chrome-tab ${isActive ? 'active' : ''}`;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(isActive));
+    tab.title = isNewTab ? 'New Tab' : `${displayTitle} — ${slot?.url || ''}`;
+
+    if (slot?.favicon && !isNewTab) {
+      const img = document.createElement('img');
+      img.className = 'chrome-tab-favicon';
+      img.src = slot.favicon;
+      img.alt = '';
+      img.onerror = () => {
+        img.replaceWith(createGlobeIconSpan());
+      };
+      tab.appendChild(img);
+    } else {
+      tab.appendChild(createGlobeIconSpan());
+    }
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'chrome-tab-title';
+    titleEl.textContent = displayTitle;
+    tab.appendChild(titleEl);
+
+    if (isSingleMode) {
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'chrome-tab-close';
+      closeBtn.title = 'Close tab (Ctrl+W)';
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        state = await api.closeTab(slotId);
+        updateGlobalHeaderUI();
+        rebuildGrid();
+      });
+      tab.appendChild(closeBtn);
+    }
+
+    tab.addEventListener('click', () => {
+      if (state.selectedSlotId === slotId) return;
+      selectSlot(slotId);
+    });
+
+    chromeTabStrip.appendChild(tab);
+  }
+
+  newTabBtn.classList.toggle('hidden', !isSingleMode || tabIds.length >= state.maxSlots);
+}
+
+function createGlobeIconSpan(): HTMLSpanElement {
+  const s = document.createElement('span');
+  s.className = 'svg-wrap';
+  s.innerHTML = uiIcon('globe', 13);
+  return s;
 }
 
 function applyTheme(theme: ThemeMode, accentColor?: string): void {
@@ -291,14 +377,19 @@ function syncToolbarExtensionActions(): void {
 }
 
 function updateGlobalHeaderUI(): void {
-  const total = state.cols * state.rows;
+  const isSingleMode = state.cols === 1 && state.rows === 1;
+  const total = isSingleMode ? getVisibleSlotIds().length : state.cols * state.rows;
   const modeLabel = state.sessionMode === 'isolated' ? 'Isolated' : 'Shared';
-  gridSummaryBadge.textContent = `${total} ${total === 1 ? 'Tab' : 'Tabs'} • ${modeLabel}`;
+  gridSummaryBadge.textContent = modeLabel;
   gridSummaryBadge.title =
     state.sessionMode === 'shared'
-      ? 'Shared Login Session active (all tabs + extensions share cookies). Click to switch to Isolated Tabs.'
-      : 'Isolated Per-Tab Sessions active. Click to switch to Shared Login Session.';
+      ? `${total} tabs sharing one login session. Click to isolate each tab.`
+      : `${total} isolated tabs (separate cookies & extension data). Click to share login.`;
   extCountBadge.textContent = String(state.extensions.length);
+
+  targetModeGroup.classList.toggle('hidden', isSingleMode);
+  selectedSlotPill.classList.toggle('hidden', isSingleMode);
+  selectedSlotPill.textContent = `Tab #${state.selectedSlotId}`;
 
   document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
     const c = Number(btn.dataset.cols);
@@ -309,25 +400,20 @@ function updateGlobalHeaderUI(): void {
   modeSelectedBtn.classList.toggle('active', state.addressMode === 'selected');
   modeAllBtn.classList.toggle('active', state.addressMode === 'all');
 
-  selectedSlotPill.textContent = `Tab #${state.selectedSlotId}`;
-  selectedSlotPill.title =
-    state.sessionMode === 'shared'
-      ? 'Active tab (Shared Session)'
-      : `Active isolated session (persist:slot-${state.selectedSlotId})`;
-
   const selectedSlot = state.slots[state.selectedSlotId];
   if (selectedSlot && document.activeElement !== globalUrlInput) {
-    globalUrlInput.value = selectedSlot.url || '';
+    globalUrlInput.value = formatOmniboxUrl(selectedSlot.url);
   }
   globalBackBtn.disabled = !selectedSlot?.canGoBack;
   globalForwardBtn.disabled = !selectedSlot?.canGoForward;
-  globalReloadBtn.innerHTML = selectedSlot?.isLoading ? '&#x2715;' : '&#x21BB;';
+  globalReloadBtn.innerHTML = selectedSlot?.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
 
   const seMeta = getSearchEngineMeta(state.searchEngine || 'google');
   searchEngineBadge.textContent = seMeta.badge;
   searchEngineBadge.title = `Search Engine: ${seMeta.label} (Click to switch)`;
-  globalUrlInput.placeholder = `Search ${seMeta.label} or type a URL...`;
+  globalUrlInput.placeholder = `Search ${seMeta.label} or type a URL`;
 
+  renderChromeTabStrip();
   updateBookmarkStar();
   renderBookmarksBar();
 
@@ -348,20 +434,28 @@ function selectSlot(slotId: number, notifyMain = true): void {
     void api.setSelectedSlot(slotId);
   }
 
+  const isSingleMode = state.cols === 1 && state.rows === 1 && state.zoomedSlotId === null;
   for (const [id, refs] of paneRefs.entries()) {
     refs.frame.classList.toggle('selected', id === slotId);
+    if (isSingleMode) {
+      refs.frame.classList.toggle('hidden', id !== slotId);
+    }
   }
 
   selectedSlotPill.textContent = `Tab #${slotId}`;
   const slot = state.slots[slotId];
   if (slot && document.activeElement !== globalUrlInput) {
-    globalUrlInput.value = slot.url || '';
+    globalUrlInput.value = formatOmniboxUrl(slot.url);
   }
   globalBackBtn.disabled = !slot?.canGoBack;
   globalForwardBtn.disabled = !slot?.canGoForward;
-  globalReloadBtn.innerHTML = slot?.isLoading ? '&#x2715;' : '&#x21BB;';
+  globalReloadBtn.innerHTML = slot?.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
+  renderChromeTabStrip();
   updateBookmarkStar();
   syncToolbarExtensionActions();
+  if (isSingleMode) {
+    scheduleBoundsSync();
+  }
 }
 
 function createPaneElement(slotId: number): PaneDomRefs {
@@ -558,11 +652,14 @@ function rebuildGrid(): void {
   gridContainer.innerHTML = '';
   paneRefs.clear();
 
-  const total = state.cols * state.rows;
+  const isSingleMode = state.cols === 1 && state.rows === 1 && state.zoomedSlotId === null;
+  gridViewport.classList.toggle('chrome-single-mode', isSingleMode);
+
+  const visibleIds = getVisibleSlotIds();
   const minColW = state.cols >= 5 ? 210 : 240;
   const minRowH = state.rows >= 3 ? 190 : 220;
 
-  if (state.zoomedSlotId !== null) {
+  if (state.zoomedSlotId !== null || isSingleMode) {
     gridContainer.style.gridTemplateColumns = '1fr';
     gridContainer.style.gridTemplateRows = '1fr';
   } else {
@@ -570,7 +667,7 @@ function rebuildGrid(): void {
     gridContainer.style.gridTemplateRows = `repeat(${state.rows}, minmax(${minRowH}px, 1fr))`;
   }
 
-  for (let slotId = 1; slotId <= total; slotId++) {
+  for (const slotId of visibleIds) {
     const refs = createPaneElement(slotId);
     if (state.zoomedSlotId !== null) {
       if (slotId === state.zoomedSlotId) {
@@ -578,6 +675,8 @@ function rebuildGrid(): void {
       } else {
         refs.frame.classList.add('hidden');
       }
+    } else if (isSingleMode && slotId !== state.selectedSlotId) {
+      refs.frame.classList.add('hidden');
     }
     paneRefs.set(slotId, refs);
     gridContainer.appendChild(refs.frame);
@@ -588,6 +687,7 @@ function rebuildGrid(): void {
     }
   }
 
+  renderChromeTabStrip();
   scheduleBoundsSync();
 }
 
@@ -604,9 +704,10 @@ function syncBoundsNow(): void {
   const viewportRect = gridViewport.getBoundingClientRect();
   const minToolbarY = Math.round(viewportRect.top);
   const bounds: SlotBoundsPayload[] = [];
+  const isSingleMode = state.cols === 1 && state.rows === 1 && state.zoomedSlotId === null;
 
   for (const [slotId, refs] of paneRefs.entries()) {
-    if (state.zoomedSlotId !== null && slotId !== state.zoomedSlotId) {
+    if ((state.zoomedSlotId !== null && slotId !== state.zoomedSlotId) || (isSingleMode && slotId !== state.selectedSlotId)) {
       bounds.push({ slotId, x: 0, y: 0, width: 0, height: 0, visible: false });
       continue;
     }
@@ -2194,10 +2295,24 @@ function bindEvents(): void {
     void api.setTheme(nextTheme);
   });
 
+  newTabBtn.addEventListener('click', async () => {
+    const beforeLen = state.openTabIds.length;
+    state = await api.createTab('cybercore://newtab');
+    if (state.openTabIds.length === beforeLen && state.openTabIds.length >= state.maxSlots) {
+      showToast(`Maximum ${state.maxSlots} open tabs reached`);
+    }
+    updateGlobalHeaderUI();
+    rebuildGrid();
+  });
+
+  askGeminiBtn.addEventListener('click', () => {
+    void api.navigateSlot(state.selectedSlotId, 'https://gemini.google.com');
+  });
+
   globalBackBtn.addEventListener('click', () => void api.goBack(state.selectedSlotId));
   globalForwardBtn.addEventListener('click', () => void api.goForward(state.selectedSlotId));
   globalReloadBtn.addEventListener('click', () => void api.reloadSlot(state.selectedSlotId));
-  globalHomeBtn.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'https://www.google.com'));
+  globalHomeBtn.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://newtab'));
 
   searchEngineBadge.addEventListener('click', () => openSettingsAboutModal());
   bookmarkStarBtn.addEventListener('click', async () => {
@@ -2312,6 +2427,25 @@ function bindEvents(): void {
       } else {
         void openSecretVaultModal('pin');
       }
+    } else if (ctrl && key === 't' && state.cols === 1 && state.rows === 1) {
+      e.preventDefault();
+      newTabBtn.click();
+    } else if (ctrl && key === 'w' && state.cols === 1 && state.rows === 1) {
+      e.preventDefault();
+      void (async () => {
+        state = await api.closeTab(state.selectedSlotId);
+        updateGlobalHeaderUI();
+        rebuildGrid();
+      })();
+    } else if (ctrl && key === 'tab' && state.cols === 1 && state.rows === 1) {
+      e.preventDefault();
+      const ids = getVisibleSlotIds();
+      if (ids.length > 1) {
+        const curIdx = ids.indexOf(state.selectedSlotId);
+        const step = e.shiftKey ? -1 : 1;
+        const nextIdx = (curIdx + step + ids.length) % ids.length;
+        selectSlot(ids[nextIdx]);
+      }
     } else if (ctrl && key === 'l') {
       e.preventDefault();
       globalUrlInput.focus();
@@ -2346,16 +2480,25 @@ function bindEvents(): void {
   api.onSlotUpdated((slotState) => {
     state.slots[slotState.slotId] = slotState;
     updatePaneDomFromState(slotState.slotId, slotState);
+    renderChromeTabStrip();
     if (slotState.slotId === state.selectedSlotId) {
       if (document.activeElement !== globalUrlInput) {
-        globalUrlInput.value = slotState.url || '';
+        globalUrlInput.value = formatOmniboxUrl(slotState.url);
       }
       globalBackBtn.disabled = !slotState.canGoBack;
       globalForwardBtn.disabled = !slotState.canGoForward;
-      globalReloadBtn.innerHTML = slotState.isLoading ? '&#x2715;' : '&#x21BB;';
+      globalReloadBtn.innerHTML = slotState.isLoading ? uiIcon('close', 14) : uiIcon('refresh', 14);
       updateBookmarkStar();
       syncToolbarExtensionActions();
     }
+  });
+
+  api.onShortcutsUpdated((shortcuts) => {
+    state.newTabShortcuts = shortcuts;
+  });
+
+  api.onOpenCustomize(() => {
+    openCustomizeModal();
   });
 
   api.onSlotSelected((slotId) => {

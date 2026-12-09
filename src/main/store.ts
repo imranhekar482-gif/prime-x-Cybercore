@@ -7,6 +7,7 @@ import {
   DownloadEntry,
   ExtensionRecord,
   HistoryEntry,
+  NewTabShortcut,
   OperatorProfile,
   ProxyConfig,
   QuickLink,
@@ -24,6 +25,9 @@ export interface PersistedStoreSchema {
   searchEngine: SearchEngineId;
   cols: number;
   rows: number;
+  openTabIds: number[];
+  chromeLayoutMigrated?: boolean;
+  newTabMigrated?: boolean;
   selectedSlotId: number;
   addressMode: AddressTargetMode;
   sessionMode: SessionMode;
@@ -35,6 +39,7 @@ export interface PersistedStoreSchema {
   extensions: ExtensionRecord[];
   quickLinks: QuickLink[];
   bookmarks: BookmarkEntry[];
+  newTabShortcuts: NewTabShortcut[];
   slots: Record<number, SlotPersistedData>;
 }
 
@@ -65,10 +70,21 @@ const DEFAULT_QUICK_LINKS: QuickLink[] = [
 
 const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
   { id: 'bm-google', title: 'Google', url: 'https://www.google.com', createdAt: 1 },
-  { id: 'bm-youtube', title: 'YouTube', url: 'https://www.youtube.com', createdAt: 2 },
-  { id: 'bm-gmail', title: 'Gmail', url: 'https://mail.google.com', createdAt: 3 },
-  { id: 'bm-translate', title: 'Translate', url: 'https://translate.google.com', createdAt: 4 },
-  { id: 'bm-drive', title: 'Drive', url: 'https://drive.google.com', createdAt: 5 }
+  { id: 'bm-gemini', title: 'Gemini', url: 'https://gemini.google.com', createdAt: 2 },
+  { id: 'bm-youtube', title: 'YouTube', url: 'https://www.youtube.com', createdAt: 3 },
+  { id: 'bm-gmail', title: 'Gmail', url: 'https://mail.google.com', createdAt: 4 },
+  { id: 'bm-translate', title: 'Translate', url: 'https://translate.google.com', createdAt: 5 }
+];
+
+const DEFAULT_NEWTAB_SHORTCUTS: NewTabShortcut[] = [
+  { id: 'sc-gemini', title: 'Gemini', url: 'https://gemini.google.com' },
+  { id: 'sc-youtube', title: 'YouTube', url: 'https://www.youtube.com' },
+  { id: 'sc-gmail', title: 'Gmail', url: 'https://mail.google.com' },
+  { id: 'sc-tiktok', title: 'TikTok', url: 'https://www.tiktok.com' },
+  { id: 'sc-translate', title: 'Translate', url: 'https://translate.google.com' },
+  { id: 'sc-tradingview', title: 'TradingView', url: 'https://www.tradingview.com' },
+  { id: 'sc-finora', title: 'Finora', url: 'https://finora.trade' },
+  { id: 'sc-drive', title: 'Drive', url: 'https://drive.google.com' }
 ];
 
 const DEFAULT_OPERATORS: OperatorProfile[] = [
@@ -116,8 +132,11 @@ export class AppStore {
       accentColor: '#38bdf8',
       showBookmarksBar: true,
       searchEngine: 'google',
-      cols: 2,
-      rows: 2,
+      cols: 1,
+      rows: 1,
+      openTabIds: [1],
+      chromeLayoutMigrated: true,
+      newTabMigrated: true,
       selectedSlotId: 1,
       addressMode: 'selected',
       sessionMode: 'isolated',
@@ -129,6 +148,7 @@ export class AppStore {
       extensions: [],
       quickLinks: DEFAULT_QUICK_LINKS.map((l) => ({ ...l })),
       bookmarks: DEFAULT_BOOKMARKS.map((b) => ({ ...b })),
+      newTabShortcuts: DEFAULT_NEWTAB_SHORTCUTS.map((s) => ({ ...s })),
       slots: {}
     };
   }
@@ -147,16 +167,39 @@ export class AppStore {
         cols = 5;
         rows = 3;
       }
-      const total = cols * rows;
+      const slotsObj = parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {};
+      // Upgrade older 2x2 grid or bare google.com installs cleanly into Chrome New Tab (1x1) once
+      if (!parsed.chromeLayoutMigrated || !parsed.newTabMigrated) {
+        cols = 1;
+        rows = 1;
+        const s1 = slotsObj[1];
+        const bare = (s1?.url || '').replace(/\/+$/, '');
+        if (!s1 || !bare || bare === 'https://www.google.com' || bare.startsWith('https://www.google.com/?')) {
+          slotsObj[1] = {
+            url: 'cybercore://newtab',
+            proxy: s1?.proxy || createDefaultProxy(),
+            history: s1?.history || [],
+            downloads: s1?.downloads || []
+          };
+        }
+      }
+      const rawOpenTabs = Array.isArray(parsed.openTabIds)
+        ? parsed.openTabIds.filter((n) => typeof n === 'number' && n >= 1 && n <= 15)
+        : [1];
+      const openTabIds = rawOpenTabs.length > 0 ? Array.from(new Set(rawOpenTabs)).slice(0, 15) : [1];
       const selectedSlotId =
-        typeof parsed.selectedSlotId === 'number' && parsed.selectedSlotId >= 1 && parsed.selectedSlotId <= total
+        typeof parsed.selectedSlotId === 'number' &&
+        (cols * rows > 1 ? parsed.selectedSlotId <= cols * rows : openTabIds.includes(parsed.selectedSlotId))
           ? parsed.selectedSlotId
-          : 1;
+          : openTabIds[0];
       return {
         ...defaults,
         ...parsed,
         cols,
         rows,
+        openTabIds,
+        chromeLayoutMigrated: true,
+        newTabMigrated: true,
         selectedSlotId,
         sessionMode:
           parsed.sessionModeExplicit && parsed.sessionMode === 'shared' ? 'shared' : 'isolated',
@@ -171,6 +214,9 @@ export class AppStore {
           ? parsed.quickLinks
           : defaults.quickLinks,
         bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : defaults.bookmarks,
+        newTabShortcuts: Array.isArray(parsed.newTabShortcuts)
+          ? parsed.newTabShortcuts
+          : defaults.newTabShortcuts,
         accentColor: typeof parsed.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.accentColor)
           ? parsed.accentColor
           : defaults.accentColor,
@@ -181,7 +227,7 @@ export class AppStore {
           parsed.searchEngine === 'brave'
             ? parsed.searchEngine
             : 'google',
-        slots: parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : {}
+        slots: slotsObj
       };
     } catch (err) {
       console.error('[AppStore] Failed to load store, using defaults:', err);
@@ -268,6 +314,63 @@ export class AppStore {
     this.scheduleSave();
   }
 
+  public setOpenTabIds(ids: number[]): number[] {
+    const clean = Array.from(new Set(ids.filter((n) => n >= 1 && n <= 15))).slice(0, 15);
+    this.data.openTabIds = clean.length > 0 ? clean : [1];
+    this.scheduleSave();
+    return [...this.data.openTabIds];
+  }
+
+  public getNewTabShortcuts(): NewTabShortcut[] {
+    return [...this.data.newTabShortcuts];
+  }
+
+  public addNewTabShortcut(title: string, rawUrl: string): NewTabShortcut[] {
+    const cleanUrl = this.normalizeShortcutUrl(rawUrl);
+    if (!cleanUrl) return this.getNewTabShortcuts();
+    const cleanTitle = title.trim() || this.deriveTitleFromUrl(cleanUrl);
+    this.data.newTabShortcuts.push({
+      id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle.slice(0, 32),
+      url: cleanUrl
+    });
+    this.scheduleSave();
+    return this.getNewTabShortcuts();
+  }
+
+  public updateNewTabShortcut(id: string, title: string, rawUrl: string): NewTabShortcut[] {
+    const sc = this.data.newTabShortcuts.find((s) => s.id === id);
+    if (sc) {
+      const cleanUrl = this.normalizeShortcutUrl(rawUrl);
+      if (cleanUrl) sc.url = cleanUrl;
+      sc.title = (title.trim() || this.deriveTitleFromUrl(sc.url)).slice(0, 32);
+      this.scheduleSave();
+    }
+    return this.getNewTabShortcuts();
+  }
+
+  public removeNewTabShortcut(id: string): NewTabShortcut[] {
+    this.data.newTabShortcuts = this.data.newTabShortcuts.filter((s) => s.id !== id);
+    this.scheduleSave();
+    return this.getNewTabShortcuts();
+  }
+
+  private normalizeShortcutUrl(raw: string): string {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return '';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return `https://${trimmed}`;
+  }
+
+  private deriveTitleFromUrl(url: string): string {
+    try {
+      const u = new URL(url);
+      return u.hostname.replace(/^www\./i, '');
+    } catch {
+      return url;
+    }
+  }
+
   public setSelectedSlotId(slotId: number): void {
     this.data.selectedSlotId = slotId;
     this.scheduleSave();
@@ -292,7 +395,7 @@ export class AppStore {
   public getSlotData(slotId: number): SlotPersistedData {
     if (!this.data.slots[slotId]) {
       this.data.slots[slotId] = {
-        url: 'https://www.google.com',
+        url: 'cybercore://newtab',
         proxy: createDefaultProxy(),
         history: [],
         downloads: []

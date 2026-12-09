@@ -111,6 +111,12 @@ export interface QuickLink {
   color: string;
 }
 
+export interface NewTabShortcut {
+  id: string;
+  title: string;
+  url: string;
+}
+
 export interface BookmarkEntry {
   id: string;
   title: string;
@@ -156,6 +162,7 @@ export interface AppConfigSnapshot {
   isLocked: boolean;
   cols: number;
   rows: number;
+  openTabIds: number[];
   selectedSlotId: number;
   zoomedSlotId: number | null;
   addressMode: AddressTargetMode;
@@ -167,6 +174,7 @@ export interface AppConfigSnapshot {
   extensions: ExtensionRecord[];
   quickLinks: QuickLink[];
   bookmarks: BookmarkEntry[];
+  newTabShortcuts: NewTabShortcut[];
   slots: Record<number, SlotRuntimeState>;
   isMaximized: boolean;
   maxSlots: number;

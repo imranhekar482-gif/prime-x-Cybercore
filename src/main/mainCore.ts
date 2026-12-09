@@ -49,6 +49,7 @@ function buildSnapshot(): AppConfigSnapshot {
     isLocked,
     cols: data.cols,
     rows: data.rows,
+    openTabIds: data.openTabIds,
     selectedSlotId: data.selectedSlotId,
     zoomedSlotId: gridManager.getZoomedSlotId(),
     addressMode: data.addressMode,
@@ -60,6 +61,7 @@ function buildSnapshot(): AppConfigSnapshot {
     extensions: gridManager.getExtensionStatuses(),
     quickLinks: data.quickLinks,
     bookmarks: data.bookmarks,
+    newTabShortcuts: data.newTabShortcuts,
     slots: gridManager.getAllSlotStates(Math.max(visibleCount, MAX_SLOTS)),
     isMaximized: mainWindow ? mainWindow.isMaximized() : false,
     maxSlots: MAX_SLOTS,
@@ -75,10 +77,12 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ui:setTheme', (_e, theme: ThemeMode) => {
     store.setTheme(theme);
+    gridManager.refreshOpenNewTabs();
   });
 
   ipcMain.handle('ui:setAccentColor', (_e, color: string) => {
     store.setAccentColor(color);
+    gridManager.refreshOpenNewTabs();
   });
 
   ipcMain.handle('ui:setShowBookmarksBar', (_e, show: boolean) => {
@@ -87,6 +91,35 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ui:setSearchEngine', (_e, engine: SearchEngineId) => {
     store.setSearchEngine(engine);
+    gridManager.refreshOpenNewTabs();
+  });
+
+  ipcMain.handle('tabs:create', async (_e, url?: string) => {
+    await gridManager.createNewTab(url || 'cybercore://newtab');
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('tabs:close', (_e, slotId: number) => {
+    gridManager.closeTab(slotId);
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('shortcuts:add', (_e, title: string, url: string) => {
+    const res = store.addNewTabShortcut(title, url);
+    gridManager.refreshOpenNewTabs();
+    return res;
+  });
+
+  ipcMain.handle('shortcuts:update', (_e, id: string, title: string, url: string) => {
+    const res = store.updateNewTabShortcut(id, title, url);
+    gridManager.refreshOpenNewTabs();
+    return res;
+  });
+
+  ipcMain.handle('shortcuts:remove', (_e, id: string) => {
+    const res = store.removeNewTabShortcut(id);
+    gridManager.refreshOpenNewTabs();
+    return res;
   });
 
   ipcMain.handle('bookmarks:add', (_e, title: string, url: string) => {
