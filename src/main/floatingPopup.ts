@@ -4,7 +4,14 @@ import { getGoogleAppSvg } from './googleIcons';
 import { AppStore } from './store';
 import { GridManager } from './gridManager';
 
-export type PopupKind = 'menu' | 'apps' | 'account' | 'extensions';
+export type PopupKind = 'menu' | 'apps' | 'account' | 'extensions' | 'omnibox';
+
+export interface OmniboxSuggestionItem {
+  label: string;
+  sublabel?: string;
+  url: string;
+  kind: 'search' | 'url' | 'history' | 'bookmark';
+}
 
 const POPUP_PARTITION = 'persist:cybercore-popup-ui';
 
@@ -43,6 +50,9 @@ export class FloatingPopupController {
   private store: AppStore;
   private gridManager: GridManager;
   private popupWin: BrowserWindow | null = null;
+  private omniboxWin: BrowserWindow | null = null;
+  private omniboxItems: OmniboxSuggestionItem[] = [];
+  private omniboxSelectedIdx = -1;
   private currentKind: PopupKind | null = null;
   private protocolReady = false;
 
@@ -55,6 +65,75 @@ export class FloatingPopupController {
 
   public getWebContents(): WebContents | null {
     return this.popupWin && !this.popupWin.isDestroyed() ? this.popupWin.webContents : null;
+  }
+
+  public getOmniboxWebContents(): WebContents | null {
+    return this.omniboxWin && !this.omniboxWin.isDestroyed() ? this.omniboxWin.webContents : null;
+  }
+
+  public showOmniboxSuggestions(
+    anchor: { left: number; bottom: number; width: number },
+    items: OmniboxSuggestionItem[],
+    selectedIdx = -1
+  ): void {
+    if (this.parentWin.isDestroyed() || items.length === 0) {
+      this.closeOmnibox();
+      return;
+    }
+    this.omniboxItems = items.slice(0, 8);
+    this.omniboxSelectedIdx = selectedIdx;
+    const height = Math.min(340, 14 + this.omniboxItems.length * 38);
+    const winBounds = this.parentWin.getBounds();
+    const x = Math.round(winBounds.x + anchor.left);
+    const y = Math.round(winBounds.y + anchor.bottom + 4);
+    const width = Math.max(300, Math.round(anchor.width));
+
+    if (this.omniboxWin && !this.omniboxWin.isDestroyed()) {
+      this.omniboxWin.setBounds({ x, y, width, height });
+      void this.omniboxWin.loadURL(`cybercore://popup/omnibox?t=${Date.now()}`);
+      this.omniboxWin.showInactive();
+      return;
+    }
+
+    const win = new BrowserWindow({
+      width,
+      height,
+      x,
+      y,
+      parent: this.parentWin,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      focusable: false,
+      hasShadow: true,
+      show: false,
+      webPreferences: {
+        partition: POPUP_PARTITION,
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    });
+    this.omniboxWin = win;
+    win.on('closed', () => {
+      if (this.omniboxWin === win) this.omniboxWin = null;
+    });
+    win.once('ready-to-show', () => {
+      if (!win.isDestroyed()) win.showInactive();
+    });
+    void win.loadURL(`cybercore://popup/omnibox?t=${Date.now()}`);
+  }
+
+  public closeOmnibox(): void {
+    if (this.omniboxWin && !this.omniboxWin.isDestroyed()) {
+      this.omniboxWin.hide();
+      this.omniboxWin.close();
+    }
+    this.omniboxWin = null;
   }
 
   private ensureProtocol(): void {
@@ -181,6 +260,7 @@ export class FloatingPopupController {
     }
     this.popupWin = null;
     this.currentKind = null;
+    this.closeOmnibox();
   }
 
   private renderPopupHtml(kind: PopupKind): string {
@@ -345,6 +425,28 @@ export class FloatingPopupController {
       ${commonScript}`;
     }
 
+    if (kind === 'omnibox') {
+      const rows = this.omniboxItems
+        .map((item, idx) => {
+          const ico = item.kind === 'bookmark' ? '★' : item.kind === 'history' ? '🕒' : item.kind === 'url' ? '🌐' : '🔍';
+          const bgStyle = idx === this.omniboxSelectedIdx ? `background:${pal.hover};` : '';
+          const escUrl = JSON.stringify(item.url).replace(/"/g, '&quot;');
+          const escLbl = item.label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const escSub = (item.sublabel || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return `<button class="row-btn" style="padding:7px 12px;${bgStyle}" onmousedown="event.preventDefault();act('omniboxPick', ${escUrl})">
+            <span class="row-left" style="gap:9px;overflow:hidden">
+              <span class="row-ico">${ico}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escLbl}</span>
+            </span>
+            ${escSub ? `<span class="row-hint" style="max-width:140px;overflow:hidden;text-overflow:ellipsis">${escSub}</span>` : ''}
+          </button>`;
+        })
+        .join('');
+      return `${commonHead}
+        <div class="scroll-body" style="padding:4px 0;gap:1px">${rows}</div>
+      ${commonScript}`;
+    }
+
     if (kind === 'extensions') {
       const exts = data.extensions || [];
       const extRows =
@@ -411,6 +513,7 @@ export class FloatingPopupController {
     const gridPresets = [
       { c: 1, r: 1, label: '1' },
       { c: 2, r: 1, label: '2' },
+      { c: 3, r: 1, label: '3' },
       { c: 2, r: 2, label: '4' },
       { c: 5, r: 1, label: '5' },
       { c: 4, r: 2, label: '8' },
@@ -440,9 +543,9 @@ export class FloatingPopupController {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 10H7l1.5-4.5A1.5 1.5 0 0 1 9.9 4h4.2a1.5 1.5 0 0 1 1.4 1L17 10z"/><line x1="3" y1="11.5" x2="21" y2="11.5"/><circle cx="8" cy="16.5" r="2.5"/><circle cx="16" cy="16.5" r="2.5"/></svg>
             <span>Incognito</span>
           </button>
-          <button class="q-tile" onclick="act('toggleHide')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-            <span>${isHidden ? 'Show Tab' : 'Hide Mode'}</span>
+          <button class="q-tile" onclick="act('navigate', 'cybercore://extensions')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.4 7.85c-.05.32.06.65.29.88l1.57 1.57a2.4 2.4 0 0 1 0 3.4l-1.61 1.61a.98.98 0 0 1-.84.28c-.47-.07-.8-.48-.97-.93a2.5 2.5 0 1 0-3.21 3.22c.44.16.85.5.92.96a.98.98 0 0 1-.27.84l-1.61 1.61a2.4 2.4 0 0 1-3.41 0L8.7 19.72a1.03 1.03 0 0 0-.88-.29c-.49.07-.84.5-1.02.97a2.5 2.5 0 1 1-3.24-3.24c.47-.18.9-.53.97-1.02a1.03 1.03 0 0 0-.29-.88L2.68 13.7a2.4 2.4 0 0 1 0-3.4l1.53-1.53c.24-.24.58-.35.92-.3.51.07.87.52 1.07 1a2.5 2.5 0 1 0 3.26-3.26c-.48-.19-.93-.55-1.01-1.07-.05-.34.06-.68.3-.92l1.53-1.52a2.4 2.4 0 0 1 3.4 0l1.57 1.57c.23.23.56.34.88.29.49-.07.84-.5 1.02-.97a2.5 2.5 0 1 1 3.24 3.24c-.47.18-.9.53-.97 1.02Z"/></svg>
+            <span>Extensions</span>
           </button>
         </div>
 
@@ -470,8 +573,8 @@ export class FloatingPopupController {
           </button>
           <div class="grid-row">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-              <span>Multi-Tab Grid (1–15 Tabs)</span>
-              <span class="row-hint" style="cursor:pointer;color:${pal.accent}" onclick="act('modal', 'customGrid')">Custom</span>
+              <span>Multi-Tab Grid (${data.openTabIds.length} open)</span>
+              <span class="row-hint" style="cursor:pointer;color:${pal.accent}" onclick="act('grid', 'auto')">Tile Open Tabs</span>
             </div>
             <div class="grid-pills">${gridPillsHtml}</div>
           </div>

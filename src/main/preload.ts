@@ -52,6 +52,8 @@ export interface GridApi {
   setSidePanelMode: (mode: SidePanelMode) => Promise<void>;
   openIncognitoWindow: () => Promise<void>;
   openFloatingPopup: (kind: 'menu' | 'apps' | 'account' | 'extensions', rightOffset?: number, topOffset?: number) => Promise<void>;
+  suggestOmnibox: (query: string, anchor: { left: number; bottom: number; width: number }) => Promise<unknown[]>;
+  closeOmniboxSuggestions: () => Promise<void>;
   popupExec: (payload: { cmd: string; arg?: unknown }) => Promise<{ ok: boolean }>;
   setAddressMode: (mode: AddressTargetMode) => Promise<void>;
   setSelectedSlot: (slotId: number) => Promise<void>;
@@ -132,6 +134,7 @@ export interface GridApi {
   onOpenGeminiPanel: (callback: () => void) => () => void;
   onOpenSidePanel: (callback: (payload: { mode: SidePanelMode }) => void) => () => void;
   onConfigRefresh: (callback: () => void) => () => void;
+  onSyncBounds: (callback: () => void) => () => void;
   onSnapshotRefresh: (callback: () => void) => () => void;
   onOpenModalKind: (callback: (kind: string) => void) => () => void;
   onTriggerAction: (callback: (action: string) => void) => () => void;
@@ -162,6 +165,8 @@ const api: GridApi = {
   openIncognitoWindow: () => ipcRenderer.invoke('browser:openIncognito'),
   openFloatingPopup: (kind, rightOffset = 12, topOffset = 76) =>
     ipcRenderer.invoke('popup:open', kind, rightOffset, topOffset),
+  suggestOmnibox: (query, anchor) => ipcRenderer.invoke('omnibox:suggest', query, anchor),
+  closeOmniboxSuggestions: () => ipcRenderer.invoke('omnibox:close'),
   popupExec: (payload) => ipcRenderer.invoke('popup:exec', payload),
   setAddressMode: (mode) => ipcRenderer.invoke('ui:setAddressMode', mode),
   setSelectedSlot: (slotId) => ipcRenderer.invoke('ui:setSelectedSlot', slotId),
@@ -299,6 +304,12 @@ const api: GridApi = {
     const listener = () => callback();
     ipcRenderer.on('ui:configRefresh', listener);
     return () => ipcRenderer.removeListener('ui:configRefresh', listener);
+  },
+
+  onSyncBounds: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('ui:syncBounds', listener);
+    return () => ipcRenderer.removeListener('ui:syncBounds', listener);
   },
 
   onSnapshotRefresh: (callback) => {

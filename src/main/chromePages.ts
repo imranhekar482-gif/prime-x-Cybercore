@@ -526,7 +526,7 @@ body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; 
 
 <script>
 const state = ${safeData};
-let section = state.initialSection || 'you';
+let section = (location.hash ? location.hash.replace('#', '') : '') || state.initialSection || 'you';
 let filterQuery = '';
 
 const NAV = [
@@ -581,14 +581,23 @@ function render() {
   const p = document.getElementById('panel');
   if (section === 'you') {
     p.innerHTML = \`
-      <div class="sec-title">You and Browser</div>
+      <div class="sec-title">You and Google</div>
       <div class="card">
         <div class="row">
-          <div><div><b>PRIME X CYBERCORE</b></div><div class="row-sub">Session Isolation: \${state.sessionMode === 'isolated' ? 'Per-Tab Isolated Sessions' : 'Shared Chrome Session'}</div></div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#1a73e8,#4f46e5);color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center">P</div>
+            <div><div><b>PRIME USER — Google Profile</b></div><div class="row-sub">Gmail, Drive, Gemini &amp; Chrome Web Store share active Google login (\${state.sessionMode === 'isolated' ? 'Per-Tab Session' : 'Shared Session'})</div></div>
+          </div>
+          <button class="btn primary" onclick="location.href='https://accounts.google.com'">Google Sign-in ↗</button>
+        </div>
+        <div class="row"><div><div>Gmail &amp; Mail Services</div><div class="row-sub">Open your signed-in Gmail inbox &amp; Google Workspace</div></div><button class="btn" onclick="location.href='https://mail.google.com'">Open Gmail ↗</button></div>
+        <div class="row"><div><div>Manage your Google Account</div><div class="row-sub">Security, passwords, activity &amp; connected devices</div></div><button class="btn" onclick="location.href='https://myaccount.google.com'">Manage Account ↗</button></div>
+        <div class="row"><div><div>Google Drive &amp; Cloud Storage</div><div class="row-sub">Access synced Google Drive files &amp; Google One plan</div></div><button class="btn" onclick="location.href='https://drive.google.com'">Open Drive ↗</button></div>
+        <div class="row">
+          <div><div>Session Mode</div><div class="row-sub">\${state.sessionMode === 'isolated' ? 'Each tab keeps an independent Google login' : 'All tabs share one Chrome Google login'}</div></div>
           <button class="btn" id="btn-toggle-session">Switch to \${state.sessionMode === 'isolated' ? 'Shared' : 'Isolated'}</button>
         </div>
         <div class="row"><div><div>New Incognito Window</div><div class="row-sub">Memory-only browsing with zero history saved</div></div><button class="btn" id="btn-open-incognito">Launch Incognito</button></div>
-        <div class="row"><div><div>Google Account & Sync</div><div class="row-sub">Manage your signed-in Google services</div></div><button class="btn" onclick="location.href='https://myaccount.google.com'">Open Account ↗</button></div>
       </div>\`;
     document.getElementById('btn-toggle-session').onclick = async () => {
       const next = state.sessionMode === 'isolated' ? 'shared' : 'isolated';
@@ -604,14 +613,21 @@ function render() {
   if (section === 'privacy') {
     const gv = state.githubVault || {};
     p.innerHTML = \`
-      <div class="sec-title">Privacy, Stealth Storage & Cloud Backup Sync</div>
+      <div class="sec-title">Privacy and security</div>
       <div class="card">
+        <div class="row"><div><div><b>Delete browsing data</b></div><div class="row-sub">Clear history, cookies, cache and site data</div></div><button class="btn" id="btn-go-clear">Clear data →</button></div>
+        <div class="row"><div><div><b>Safe Browsing &amp; HTTPS Security</b></div><div class="row-sub">Standard protection active against dangerous sites &amp; downloads</div></div><span style="font-size:12px;color:var(--success)">Protected</span></div>
+        <div class="row"><div><div><b>Site Settings &amp; Voice Permissions</b></div><div class="row-sub">Microphone, camera, clipboard and notifications control</div></div><button class="btn" id="btn-go-voice">Permissions →</button></div>
+        <div class="row"><div><div><b>Google Account Privacy &amp; Activity</b></div><div class="row-sub">Review Gmail/Google web activity, ad privacy and security checkup</div></div><button class="btn" onclick="location.href='https://myaccount.google.com/data-and-privacy'">Google Privacy ↗</button></div>
         <div class="row">
           <div><div><b>Stealth Profile Storage Directory</b></div><div class="row-sub">Stored neutrally as Chrome profile files without exposing browser branding</div></div>
           <span style="font-size:12px;color:var(--success)">Active</span>
         </div>
+      </div>
+      <div class="sec-title" style="margin-top:8px">Cloud Backup Vault (Private GitHub Repo)</div>
+      <div class="card">
         <div class="row">
-          <div><div><b>Cloud Backup Vault (Private GitHub Repo)</b></div><div class="row-sub">\${gv.configured ? 'Connected to ' + gv.owner + '/' + gv.repo + ' (' + gv.folder + ')' : 'Store encrypted token + upload files or entire folders privately'}</div></div>
+          <div><div><b>Private GitHub Sync Vault</b></div><div class="row-sub">\${gv.configured ? 'Connected to ' + gv.owner + '/' + gv.repo + ' (' + gv.folder + ')' : 'Store encrypted token + upload files or entire folders privately'}</div></div>
           <span style="font-size:12px;color:\${gv.configured ? 'var(--success)' : 'var(--muted)'}">\${gv.configured ? 'Connected' : 'Not configured'}</span>
         </div>
         <div class="field-grid">
@@ -633,6 +649,8 @@ function render() {
         <div id="gv-list" style="padding:10px 20px;border-top:1px solid var(--border);font-size:12.5px"></div>
       </div>\`;
 
+    document.getElementById('btn-go-clear').onclick = () => { section = 'clear'; render(); };
+    document.getElementById('btn-go-voice').onclick = () => { section = 'voice'; render(); };
     const listEl = document.getElementById('gv-list');
     if (!state.vaultEntries || state.vaultEntries.length === 0) {
       listEl.innerHTML = '<div style="color:var(--muted)">No uploaded vault files shown yet. Save config and click Upload File / Folder or Refresh List.</div>';

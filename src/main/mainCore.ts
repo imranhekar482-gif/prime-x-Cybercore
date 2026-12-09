@@ -16,9 +16,9 @@ import {
   ThemeMode,
   WorkspacePreset
 } from '../shared/types';
-import { FloatingPopupController, PopupKind } from './floatingPopup';
+import { FloatingPopupController, OmniboxSuggestionItem, PopupKind } from './floatingPopup';
 import { GithubVaultService } from './githubVault';
-import { GridManager, MAX_SLOTS } from './gridManager';
+import { GridManager, MAX_SLOTS, normalizeUrlInput } from './gridManager';
 import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
 
@@ -136,7 +136,8 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('popup:exec', async (event, payload: { cmd: string; arg?: unknown }) => {
     const popupWc = floatingPopup.getWebContents();
-    if (!popupWc || event.sender !== popupWc) {
+    const omniWc = floatingPopup.getOmniboxWebContents();
+    if ((!popupWc || event.sender !== popupWc) && (!omniWc || event.sender !== omniWc)) {
       return { ok: false };
     }
     const slotId = store.getState().selectedSlotId || 1;
@@ -144,6 +145,9 @@ function registerCoreIpcHandlers(): void {
 
     if (cmd === 'close') {
       floatingPopup.close();
+    } else if (cmd === 'omniboxPick' && typeof arg === 'string') {
+      floatingPopup.closeOmnibox();
+      await gridManager.navigateSlot(slotId, arg);
     } else if (cmd === 'newTab') {
       floatingPopup.close();
       await gridManager.createNewTab('cybercore://newtab');
@@ -170,25 +174,32 @@ function registerCoreIpcHandlers(): void {
       await gridManager.setSessionMode(next);
       mainWindow?.webContents.send('ui:snapshotRefresh');
       floatingPopup.open('menu');
-    } else if (cmd === 'toggleHide') {
-      const cur = gridManager.ensureSlotRecord(slotId).state.isHidden;
-      gridManager.setSlotHidden(slotId, !cur);
-      floatingPopup.close();
-    } else if (cmd === 'clearTabData') {
-      await gridManager.clearSlotData(slotId);
-      floatingPopup.close();
-      mainWindow?.webContents.send('ui:snapshotRefresh');
     } else if (cmd === 'grid' && typeof arg === 'string') {
-      const [cStr, rStr] = arg.split('x');
-      const cols = Math.max(1, Math.min(15, Number(cStr) || 1));
-      const rows = Math.max(1, Math.min(15, Number(rStr) || 1));
+      let cols = 1;
+      let rows = 1;
+      if (arg === 'auto') {
+        const openCount = Math.max(1, Math.min(MAX_SLOTS, store.getState().openTabIds.length));
+        cols = openCount <= 1 ? 1 : openCount <= 3 ? openCount : openCount <= 4 ? 2 : openCount <= 6 ? 3 : openCount <= 8 ? 4 : 5;
+        rows = Math.ceil(openCount / cols);
+      } else {
+        const [cStr, rStr] = arg.split('x');
+        cols = Math.max(1, Math.min(15, Number(cStr) || 1));
+        rows = Math.max(1, Math.min(15, Number(rStr) || 1));
+      }
       if (cols * rows <= MAX_SLOTS) {
         store.setGridDimensions(cols, rows);
-        if (store.getState().selectedSlotId > cols * rows) {
-          store.setSelectedSlotId(1);
+        if (cols * rows > 1) {
+          gridManager.ensureTabsForMultiGrid(cols, rows);
+        }
+        if (!store.getState().openTabIds.includes(store.getState().selectedSlotId)) {
+          store.setSelectedSlotId(store.getState().openTabIds[0] || 1);
         }
         gridManager.setZoomedSlot(null);
       }
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:snapshotRefresh');
+    } else if (cmd === 'clearTabData') {
+      await gridManager.clearSlotData(slotId);
       floatingPopup.close();
       mainWindow?.webContents.send('ui:snapshotRefresh');
     } else if (cmd === 'zoom' && typeof arg === 'number') {
@@ -277,6 +288,84 @@ function registerCoreIpcHandlers(): void {
     store.toggleExtensionPin(extPath, pinned);
     mainWindow?.webContents.send('ui:configRefresh');
     return gridManager.getExtensionStatuses();
+  });
+
+  ipcMain.handle(
+    'omnibox:suggest',
+    async (_e, rawQuery: string, anchor: { left: number; bottom: number; width: number }) => {
+      const q = (rawQuery || '').trim();
+      if (!q) {
+        floatingPopup.closeOmnibox();
+        return [];
+      }
+      const data = store.getState();
+      const items: OmniboxSuggestionItem[] = [];
+      const seen = new Set<string>();
+      const pushUnique = (item: OmniboxSuggestionItem) => {
+        const key = `${item.kind}:${item.label.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          items.push(item);
+        }
+      };
+
+      const ql = q.toLowerCase();
+      for (const bm of data.bookmarks) {
+        if (bm.title.toLowerCase().includes(ql) || bm.url.toLowerCase().includes(ql)) {
+          pushUnique({ label: bm.title, sublabel: bm.url, url: bm.url, kind: 'bookmark' });
+        }
+        if (items.length >= 3) break;
+      }
+
+      const hist = store.getSlotHistory(data.selectedSlotId || 1);
+      for (const h of hist) {
+        if (h.title.toLowerCase().includes(ql) || h.url.toLowerCase().includes(ql)) {
+          pushUnique({ label: h.title || h.url, sublabel: h.url, url: h.url, kind: 'history' });
+        }
+        if (items.length >= 5) break;
+      }
+
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 900);
+        const resp = await fetch(
+          `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`,
+          { signal: ac.signal }
+        );
+        clearTimeout(timer);
+        if (resp.ok) {
+          const parsed = (await resp.json()) as [string, string[]];
+          if (Array.isArray(parsed?.[1])) {
+            for (const s of parsed[1].slice(0, 6)) {
+              pushUnique({
+                label: s,
+                sublabel: 'Google Search',
+                url: normalizeUrlInput(s, data.searchEngine),
+                kind: 'search'
+              });
+            }
+          }
+        }
+      } catch {
+        // Offline or timeout fallback
+      }
+
+      if (items.length === 0) {
+        pushUnique({
+          label: q,
+          sublabel: /^https?:\/\//i.test(q) || /\./.test(q) ? 'Go to site' : 'Search',
+          url: normalizeUrlInput(q, data.searchEngine),
+          kind: /\./.test(q) && !/\s/.test(q) ? 'url' : 'search'
+        });
+      }
+
+      floatingPopup.showOmniboxSuggestions(anchor, items.slice(0, 8));
+      return items.slice(0, 8);
+    }
+  );
+
+  ipcMain.handle('omnibox:close', () => {
+    floatingPopup.closeOmnibox();
   });
 
   ipcMain.handle('grid:setDimensions', (_e, cols: number, rows: number) => {
@@ -613,6 +702,15 @@ export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   }
 
   registerCoreIpcHandlers();
+
+  const triggerSyncBounds = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('ui:syncBounds');
+    }
+  };
+  win.on('resize', triggerSyncBounds);
+  win.on('maximize', () => setTimeout(triggerSyncBounds, 80));
+  win.on('unmaximize', () => setTimeout(triggerSyncBounds, 80));
 
   win.on('closed', () => {
     floatingPopup.close();

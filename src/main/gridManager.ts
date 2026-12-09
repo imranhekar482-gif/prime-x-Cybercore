@@ -396,12 +396,24 @@ export class GridManager {
               result = { ok: true };
             } else if (body.action === 'pick-and-add') {
               const picked = await dialog.showOpenDialog(this.win, {
-                title: 'Select Unpacked Chrome Extension Folder (contains manifest.json)',
-                properties: ['openDirectory']
+                title: 'Select One or More Unpacked Chrome Extension Folders',
+                properties: ['openDirectory', 'multiSelections']
               });
               if (!picked.canceled && picked.filePaths.length > 0) {
-                const added = await this.addAndLoadExtension(picked.filePaths[0], body.target || 'all');
-                result = { added, extensions: this.getExtensionStatuses() };
+                let lastAdded = null;
+                const errors: string[] = [];
+                for (const dir of picked.filePaths) {
+                  try {
+                    lastAdded = await this.addAndLoadExtension(dir, body.target || 'all');
+                  } catch (e) {
+                    errors.push(e instanceof Error ? e.message : String(e));
+                  }
+                }
+                result = {
+                  added: lastAdded,
+                  ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
+                  extensions: this.getExtensionStatuses()
+                };
               }
             } else if (body.action === 'pack') {
               const picked = await dialog.showOpenDialog(this.win, {
@@ -922,7 +934,30 @@ export class GridManager {
 
   public setOverlayActive(active: boolean): void {
     this.overlayActive = active;
+    if (active && !this.win.isDestroyed()) {
+      for (const child of [...this.win.contentView.children]) {
+        this.detachChildViewSafe(child as WebContentsView);
+      }
+    }
     this.syncAllViewVisibilityAndBounds();
+  }
+
+  public ensureTabsForMultiGrid(cols: number, rows: number): void {
+    const needed = Math.min(MAX_SLOTS, Math.max(1, cols * rows));
+    if (needed <= 1) return;
+    const open = [...this.store.getState().openTabIds];
+    for (let id = 1; id <= MAX_SLOTS && open.length < needed; id++) {
+      if (!open.includes(id)) {
+        open.push(id);
+        const slot = this.ensureSlotRecord(id);
+        if (!slot.state.url) {
+          slot.state.url = 'cybercore://newtab';
+          this.store.setSlotUrl(id, 'cybercore://newtab');
+        }
+      }
+    }
+    this.store.setOpenTabIds(open);
+    this.wakeVisibleSlots(open.slice(0, needed));
   }
 
   public setMinToolbarY(y: number): void {
