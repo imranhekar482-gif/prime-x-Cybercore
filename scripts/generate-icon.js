@@ -96,11 +96,12 @@ function createPrimeCyberIconPng(size) {
   const bladeHalf = Math.max(1.0, size * 0.048);
 
   // Palette: Prime Cyber-Hacker (Obsidian + Matrix Emerald + Electric Cyan + Prime Gold core)
-  const bgTop = [8, 13, 24];
-  const bgBottom = [3, 6, 12];
+  const bgTop = [30, 27, 75];      // v2.5 Aurora core: indigo night
+  const bgBottom = [5, 6, 15];
   const neonCyan = [34, 211, 238];     // #22d3ee
-  const neonEmerald = [16, 185, 129];  // #10b981
-  const primeGold = [251, 191, 36];    // #fbbf24
+  const neonEmerald = [52, 211, 153];  // #34d399 aurora mint
+  const auroraViolet = [167, 139, 250]; // #a78bfa
+  const primeGold = [186, 230, 253];   // v2.5: ice-blue tips (#bae6fd)
   const whiteHot = [240, 253, 250];    // #f0fdfa
 
   for (let y = 0; y < height; y++) {
@@ -127,7 +128,7 @@ function createPrimeCyberIconPng(size) {
       let rgb = mixColor(bgTop, bgBottom, vNorm);
 
       // Subtle hacker scanline texture inside the dark carbon core
-      if (size >= 32 && (y % Math.max(2, Math.round(size / 42)) === 0)) {
+      if (false) {
         rgb = mixColor(rgb, [16, 36, 48], 0.28);
       }
 
@@ -141,8 +142,10 @@ function createPrimeCyberIconPng(size) {
       // Outer luminous hexagonal neon frame (Cyan -> Matrix Emerald gradient)
       const edgeDist = -sd;
       if (edgeDist < borderW) {
-        const tRim = (dx / (hexR * 2)) + 0.5;
-        const rimCol = mixColor(neonCyan, neonEmerald, tRim);
+        const tRim = Math.max(0, Math.min(1, ((dx + dy) / (hexR * 2.4)) + 0.5));
+        const rimCol = tRim < 0.5
+          ? mixColor(auroraViolet, neonCyan, tRim * 2)
+          : mixColor(neonCyan, neonEmerald, (tRim - 0.5) * 2);
         const rimIntensity = 0.72 + 0.28 * Math.sin((edgeDist / borderW) * Math.PI);
         rgb = mixColor(rgb, rimCol, rimIntensity);
       } else if (edgeDist < borderW * 2.2) {
@@ -159,6 +162,19 @@ function createPrimeCyberIconPng(size) {
         const segWave = Math.abs(Math.sin(angle * 3));
         if (segWave > 0.22) {
           rgb = mixColor(rgb, neonEmerald, 0.45 * (1 - sdInner / hudLineW));
+        }
+      }
+
+      // v2.5 tilted orbital ring (Aurora Core signature)
+      {
+        const ang = -28 * Math.PI / 180;
+        const rx = dx * Math.cos(ang) + dy * Math.sin(ang);
+        const ry = -dx * Math.sin(ang) + dy * Math.cos(ang);
+        const e = Math.hypot(rx / (size * 0.36), ry / (size * 0.13));
+        const ew = Math.max(0.018, 1.1 / size);
+        if (Math.abs(e - 1) < ew * 2.2 && size >= 32) {
+          const k = 1 - Math.abs(e - 1) / (ew * 2.2);
+          rgb = mixColor(rgb, mixColor(auroraViolet, neonCyan, (rx / (size * 0.36) + 1) / 2), 0.7 * k);
         }
       }
 
@@ -292,4 +308,4 @@ const ico = createIcoFromPngs([
   { size: 256, png: png256 }
 ]);
 fs.writeFileSync(path.join(buildDir, 'icon.ico'), ico);
-console.log('Generated PRIME X CYBERCORE hex cyber-hacker icons in build/icon.png and build/icon.ico');
+console.log('Generated PRIME X CYBERCORE v2.5 Aurora Core icons in build/icon.png and build/icon.ico');

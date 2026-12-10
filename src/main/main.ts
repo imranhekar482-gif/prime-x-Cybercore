@@ -229,8 +229,12 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch(
   'enable-features',
-  'SharedArrayBuffer,NetworkService,PlatformHEVCDecoderSupport,CanvasOopRasterization'
+  'SharedArrayBuffer,NetworkService,PlatformHEVCDecoderSupport,CanvasOopRasterization,BackForwardCache,ParallelDownloading,D3D11VideoDecoder'
 );
+// v2.5 Ultra-Smooth: zero-copy GPU uploads, smooth (inertial) scrolling, native GPU memory buffers
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-smooth-scrolling');
+app.commandLine.appendSwitch('enable-native-gpu-memory-buffers');
 
 app.whenReady().then(() => {
   security = new SecurityVaultManager();

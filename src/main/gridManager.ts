@@ -1303,6 +1303,23 @@ export class GridManager {
 
     const wc = view.webContents;
     bridge.addTab(wc, this.win);
+
+    // v2.5: forward Aurora Core shortcuts to the shell even while the page has focus
+    wc.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const ctrl = input.control || input.meta;
+      const k = (input.key || '').toLowerCase();
+      let kind: string | null = null;
+      if (ctrl && input.alt && input.shift && k === 'l') kind = 'labs';
+      else if (ctrl && !input.shift && !input.alt && k === 'k') kind = 'palette';
+      else if (ctrl && input.shift && !input.alt && k === 'p') kind = 'palette';
+      else if (ctrl && input.shift && !input.alt && k === 'a') kind = 'dock';
+      else if (ctrl && input.shift && !input.alt && k === 'f') kind = 'focus';
+      if (!kind || this.win.isDestroyed()) return;
+      event.preventDefault();
+      if (kind === 'focus') this.win.webContents.send('ui:triggerAction', 'focus');
+      else this.win.webContents.send('ui:openModalKind', kind);
+    });
     if (slotId === this.store.getState().selectedSlotId) {
       bridge.selectTab(wc);
     }

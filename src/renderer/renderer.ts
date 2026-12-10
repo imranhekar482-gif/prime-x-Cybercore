@@ -27,10 +27,10 @@ let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
 let currentSidePanelMode: SidePanelMode = 'gemini';
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.1.0' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.0' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.1.0').trim();
+  const clean = (raw || '2.5.0').trim();
   const match = clean.match(/^(\d+\.\d+)\.0$/);
   return match ? match[1] : clean;
 }
@@ -787,6 +787,7 @@ function toggleGeminiPanel(forceOpen?: boolean, mode?: SidePanelMode): void {
 }
 
 async function navigateByGlobalMode(rawInput: string): Promise<void> {
+  if (interceptV25Url(rawInput)) return;
   if (state.addressMode === 'all') {
     const visibleIds = getVisibleSlotIds();
     await api.navigateAll(visibleIds, rawInput);
@@ -2662,11 +2663,536 @@ function bindEvents(): void {
   });
 }
 
+
+// ============================================================================
+// PRIME X CYBERCORE™ v2.5.0 — "Aurora Core" layer
+// Command Palette (Ctrl+K), Stealth App Dock (Ctrl+Shift+A),
+// hidden Cyber Labs (Ctrl+Alt+Shift+L or cybercore://labs), custom wallpaper,
+// Ultra-Smooth render profile & Glass (vibrancy) UI.
+// ============================================================================
+
+interface StealthApp {
+  id: string;
+  name: string;
+  url: string;
+  hidden: boolean;
+}
+
+interface LabsSettings {
+  ultraSmooth: boolean;
+  glassUi: boolean;
+  reduceMotion: boolean;
+  compactUi: boolean;
+  wallpaper: string;
+  wallpaperDim: number;
+  wallpaperBlur: number;
+  dockRequiresPin: boolean;
+  focusMode: boolean;
+}
+
+const LABS_KEY = 'pxcc.labs.v25';
+const DOCK_KEY = 'pxcc.stealthDock.v25';
+const LABS_DEFAULTS: LabsSettings = {
+  ultraSmooth: true,
+  glassUi: true,
+  reduceMotion: false,
+  compactUi: false,
+  wallpaper: '',
+  wallpaperDim: 55,
+  wallpaperBlur: 0,
+  dockRequiresPin: true,
+  focusMode: false
+};
+
+function loadLabs(): LabsSettings {
+  try {
+    return { ...LABS_DEFAULTS, ...(JSON.parse(localStorage.getItem(LABS_KEY) || '{}') as Partial<LabsSettings>) };
+  } catch {
+    return { ...LABS_DEFAULTS };
+  }
+}
+
+function saveLabs(next: LabsSettings): void {
+  try {
+    localStorage.setItem(LABS_KEY, JSON.stringify(next));
+  } catch {
+    showToast('Wallpaper too large to save — choose a smaller image (< 4 MB).');
+  }
+  applyLabs(next);
+}
+
+function applyLabs(l: LabsSettings = loadLabs()): void {
+  const root = document.documentElement;
+  root.classList.toggle('px-ultra-smooth', l.ultraSmooth);
+  root.classList.toggle('px-glass', l.glassUi);
+  root.classList.toggle('px-reduce-motion', l.reduceMotion);
+  root.classList.toggle('px-compact', l.compactUi);
+  root.classList.toggle('px-focus', l.focusMode);
+  root.classList.toggle('px-has-wallpaper', Boolean(l.wallpaper));
+  root.style.setProperty('--px-wallpaper', l.wallpaper ? `url("${l.wallpaper}")` : 'none');
+  root.style.setProperty('--px-wallpaper-dim', String(Math.max(0, Math.min(90, l.wallpaperDim)) / 100));
+  root.style.setProperty('--px-wallpaper-blur', `${Math.max(0, Math.min(30, l.wallpaperBlur))}px`);
+  scheduleBoundsSync();
+}
+
+function loadDock(): StealthApp[] {
+  try {
+    const arr = JSON.parse(localStorage.getItem(DOCK_KEY) || '[]');
+    return Array.isArray(arr) ? (arr as StealthApp[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDock(apps: StealthApp[]): void {
+  localStorage.setItem(DOCK_KEY, JSON.stringify(apps));
+}
+
+function normalizeAppUrl(raw: string): string {
+  const t = raw.trim();
+  if (!t) return '';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return t;
+  return `https://${t}`;
+}
+
+async function openUrlInNewTab(url: string): Promise<void> {
+  try {
+    const before = state.openTabIds.length;
+    if (state.cols === 1 && state.rows === 1 && before < state.maxSlots) {
+      state = await api.createTab(url);
+      updateGlobalHeaderUI();
+      rebuildGrid();
+      return;
+    }
+  } catch {
+    // fall through to current tab
+  }
+  await navigateByGlobalMode(url);
+}
+
+// ---------------- Command Palette ----------------
+
+interface PaletteItem {
+  label: string;
+  hint: string;
+  group: string;
+  run: () => void | Promise<void>;
+}
+
+function buildPaletteItems(): PaletteItem[] {
+  const items: PaletteItem[] = [];
+  const act = (group: string, label: string, hint: string, run: () => void | Promise<void>) =>
+    items.push({ group, label, hint, run });
+
+  for (const id of state.openTabIds) {
+    const s = state.slots[id];
+    if (!s) continue;
+    act('Tabs', s.title || s.url || `Tab #${id}`, s.url || '', () => selectSlot(id));
+  }
+  act('Actions', 'New Tab', 'Ctrl+T', () => newTabBtn.click());
+  act('Actions', 'New Incognito Window', 'Ctrl+Shift+N', () => void api.openIncognitoWindow());
+  act('Actions', 'Find in Page', 'Ctrl+F', () => openFindBar());
+  act('Actions', 'History', 'Ctrl+H', () => void openSlotHistoryModal(state.selectedSlotId));
+  act('Actions', 'Downloads', 'Ctrl+J', () => void openSlotDownloadsModal(state.selectedSlotId));
+  act('Actions', 'Bookmarks Manager', '', () => openBookmarksModal());
+  act('Actions', 'Toggle Bookmarks Bar', 'Ctrl+Shift+B', () => {
+    state.showBookmarksBar = !state.showBookmarksBar;
+    void api.setShowBookmarksBar(state.showBookmarksBar);
+    renderBookmarksBar();
+    scheduleBoundsSync();
+  });
+  act('Actions', 'Stealth App Dock', 'Ctrl+Shift+A', () => void openStealthDock());
+  act('Actions', 'Cyber Labs (hidden settings)', 'Ctrl+Alt+Shift+L', () => openCyberLabs());
+  act('Actions', 'Secret Vault & GitHub Sync', 'Ctrl+Shift+L', () => void openSecretVaultModal('files'));
+  act('Actions', 'Lock Browser Now', '', () => {
+    if (state.hasPin) void lockBrowserNow();
+    else void openSecretVaultModal('pin');
+  });
+  act('Actions', 'Capture Screenshot', '', () => void api.captureSlotScreenshot(state.selectedSlotId));
+  act('Actions', 'Print', 'Ctrl+P', () => void api.printSlot(state.selectedSlotId));
+  act('Actions', 'Developer Tools', 'F12', () => void api.toggleSlotDevTools(state.selectedSlotId));
+  act('Actions', 'Translate Page', '', () => void api.translateSlot(state.selectedSlotId));
+  act('Actions', 'Open Gemini Side Panel', '', () => toggleGeminiPanel(true, 'gemini'));
+  act('Actions', 'Customize Browser', '', () => toggleGeminiPanel(true, 'customize'));
+  act('Actions', 'Extensions', '', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://extensions'));
+  act('Actions', 'Settings', '', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://settings'));
+  act('Actions', 'Workspaces & Operators', '', () => openWorkspacesModal());
+  act('Actions', 'Tab Proxy Settings', '', () => openSlotProxyModal(state.selectedSlotId));
+  act('Actions', 'Custom Grid Layout', '', () => openCustomGridModal());
+  act('Actions', 'Toggle Focus Mode (hide chrome)', 'Ctrl+Shift+F', () => toggleFocusMode());
+  act('Actions', 'Theme: Dark', '', () => { state.theme = 'dark' as ThemeMode; applyTheme(state.theme); void api.setTheme(state.theme); });
+  act('Actions', 'Theme: Light', '', () => { state.theme = 'light' as ThemeMode; applyTheme(state.theme); void api.setTheme(state.theme); });
+  for (const pct of [80, 100, 125, 150]) {
+    act('Actions', `Zoom ${pct}%`, '', () => void api.setSlotZoom(state.selectedSlotId, pct / 100));
+  }
+  for (const app of loadDock().filter((a) => !a.hidden)) {
+    act('Stealth Apps', app.name, app.url, () => void openUrlInNewTab(app.url));
+  }
+  for (const b of state.bookmarks || []) {
+    act('Bookmarks', b.title || b.url, b.url, () => void navigateByGlobalMode(b.url));
+  }
+  for (const q of state.quickLinks || []) {
+    act('Apps', q.label, q.url, () => void openUrlInNewTab(q.url));
+  }
+  return items;
+}
+
+function fuzzyScore(text: string, query: string): number {
+  const t = text.toLowerCase();
+  const q = query.toLowerCase().trim();
+  if (!q) return 1;
+  const idx = t.indexOf(q);
+  if (idx >= 0) return 100 - idx;
+  let ti = 0;
+  let score = 0;
+  for (const ch of q) {
+    const found = t.indexOf(ch, ti);
+    if (found < 0) return 0;
+    score += found === ti ? 3 : 1;
+    ti = found + 1;
+  }
+  return score;
+}
+
+function openCommandPalette(): void {
+  const all = buildPaletteItems();
+  void openModal('⌘ Command Palette', (body) => {
+    body.classList.add('px-palette');
+    const input = document.createElement('input');
+    input.className = 'modal-input px-palette-input';
+    input.placeholder = 'Type a command, tab, bookmark, app… or a URL / search';
+    input.spellcheck = false;
+    const list = document.createElement('div');
+    list.className = 'px-palette-list';
+    body.append(input, list);
+
+    let shown: PaletteItem[] = [];
+    let active = 0;
+
+    const render = () => {
+      const q = input.value;
+      shown = all
+        .map((it) => ({ it, s: Math.max(fuzzyScore(it.label, q), fuzzyScore(it.hint, q) * 0.6) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .slice(0, 60)
+        .map((x) => x.it);
+      if (q.trim()) {
+        shown.push({ group: 'Go', label: `Open “${q.trim()}”`, hint: 'Enter', run: () => void navigateByGlobalMode(q.trim()) });
+      }
+      active = Math.min(active, Math.max(0, shown.length - 1));
+      const frag = document.createDocumentFragment();
+      shown.forEach((it, i) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `px-palette-row${i === active ? ' active' : ''}`;
+        row.innerHTML = `<span class="px-pal-group">${escapeHtml(it.group)}</span><span class="px-pal-label">${escapeHtml(it.label)}</span><span class="px-pal-hint">${escapeHtml(it.hint.slice(0, 60))}</span>`;
+        row.addEventListener('click', () => run(i));
+        frag.appendChild(row);
+      });
+      list.replaceChildren(frag);
+      (list.children[active] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
+    };
+
+    const run = (i: number) => {
+      const it = shown[i];
+      if (!it) return;
+      closeModal();
+      void it.run();
+    };
+
+    input.addEventListener('input', () => { active = 0; render(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(shown.length - 1, active + 1); render(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); render(); }
+      else if (e.key === 'Enter') { e.preventDefault(); run(active); }
+    });
+    render();
+    requestAnimationFrame(() => input.focus());
+  });
+}
+
+// ---------------- Stealth App Dock ----------------
+
+let dockUnlockedThisSession = false;
+
+async function openStealthDock(): Promise<void> {
+  const labs = loadLabs();
+  if (labs.dockRequiresPin && state.hasPin && !dockUnlockedThisSession) {
+    void openModal('Stealth App Dock — Locked', (body) => {
+      const p = document.createElement('p');
+      p.className = 'px-muted';
+      p.textContent = 'Hidden apps are protected by your vault PIN.';
+      const form = document.createElement('form');
+      form.className = 'px-row';
+      const pin = document.createElement('input');
+      pin.type = 'password';
+      pin.className = 'modal-input';
+      pin.placeholder = 'Vault PIN';
+      const btn = document.createElement('button');
+      btn.type = 'submit';
+      btn.className = 'primary-sm-btn';
+      btn.textContent = 'Unlock';
+      form.append(pin, btn);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await api.unlockVault(pin.value);
+        if (res.ok) {
+          dockUnlockedThisSession = true;
+          closeModal();
+          void openStealthDock();
+        } else {
+          showToast('Wrong PIN');
+          pin.select();
+        }
+      });
+      body.append(p, form);
+      requestAnimationFrame(() => pin.focus());
+    });
+    return;
+  }
+
+  void openModal('🕶 Stealth App Dock', (body) => {
+    const intro = document.createElement('p');
+    intro.className = 'px-muted';
+    intro.textContent = 'Keep any web app tucked inside the browser. Hidden apps never appear in the palette, history UI or tab strip until you reveal them.';
+    body.appendChild(intro);
+
+    const grid = document.createElement('div');
+    grid.className = 'px-dock-grid';
+    body.appendChild(grid);
+
+    const renderGrid = () => {
+      const apps = loadDock();
+      grid.replaceChildren();
+      if (apps.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'px-muted';
+        empty.textContent = 'No apps yet — add WhatsApp, Telegram, ChatGPT, Claude, Notion, Discord… below.';
+        grid.appendChild(empty);
+      }
+      for (const a of apps) {
+        const card = document.createElement('div');
+        card.className = `px-dock-card${a.hidden ? ' is-hidden' : ''}`;
+        let host = a.url;
+        try { host = new URL(a.url).hostname; } catch { /* keep raw */ }
+        card.innerHTML = `
+          <img class="px-dock-fav" alt="" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(host)}" />
+          <div class="px-dock-name">${escapeHtml(a.name)}</div>
+          <div class="px-dock-host">${escapeHtml(host)}</div>
+          <div class="px-dock-actions">
+            <button type="button" data-a="open" class="primary-sm-btn">Open</button>
+            <button type="button" data-a="hide" class="pane-btn" title="${a.hidden ? 'Reveal' : 'Hide'}">${a.hidden ? '👁' : '🙈'}</button>
+            <button type="button" data-a="del" class="pane-btn" title="Remove">✕</button>
+          </div>`;
+        card.querySelector('[data-a="open"]')?.addEventListener('click', () => { closeModal(); void openUrlInNewTab(a.url); });
+        card.querySelector('[data-a="hide"]')?.addEventListener('click', () => {
+          saveDock(loadDock().map((x) => (x.id === a.id ? { ...x, hidden: !x.hidden } : x)));
+          renderGrid();
+        });
+        card.querySelector('[data-a="del"]')?.addEventListener('click', () => {
+          saveDock(loadDock().filter((x) => x.id !== a.id));
+          renderGrid();
+        });
+        grid.appendChild(card);
+      }
+    };
+    renderGrid();
+
+    const form = document.createElement('form');
+    form.className = 'px-row';
+    const name = document.createElement('input');
+    name.className = 'modal-input';
+    name.placeholder = 'App name';
+    const url = document.createElement('input');
+    url.className = 'modal-input';
+    url.placeholder = 'https://web.whatsapp.com';
+    const add = document.createElement('button');
+    add.type = 'submit';
+    add.className = 'primary-sm-btn';
+    add.textContent = 'Add App';
+    form.append(name, url, add);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const u = normalizeAppUrl(url.value);
+      if (!u) return;
+      const apps = loadDock();
+      apps.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: name.value.trim() || u, url: u, hidden: false });
+      saveDock(apps);
+      name.value = '';
+      url.value = '';
+      renderGrid();
+    });
+    body.appendChild(form);
+
+    const cur = state.slots[state.selectedSlotId];
+    if (cur?.url && /^https?:/i.test(cur.url)) {
+      const pinCur = document.createElement('button');
+      pinCur.type = 'button';
+      pinCur.className = 'apps-more-btn';
+      pinCur.textContent = `+ Add current tab (${cur.title || cur.url})`.slice(0, 80);
+      pinCur.addEventListener('click', () => {
+        const apps = loadDock();
+        apps.push({ id: Date.now().toString(36), name: cur.title || cur.url, url: cur.url, hidden: false });
+        saveDock(apps);
+        renderGrid();
+      });
+      body.appendChild(pinCur);
+    }
+  });
+}
+
+// ---------------- Cyber Labs (hidden settings) ----------------
+
+function toggleFocusMode(): void {
+  const l = loadLabs();
+  l.focusMode = !l.focusMode;
+  saveLabs(l);
+  showToast(l.focusMode ? 'Focus Mode on — Ctrl+Shift+F to exit' : 'Focus Mode off');
+}
+
+function openCyberLabs(): void {
+  void openModal('🧪 Cyber Labs — Hidden Settings', (body) => {
+    const l = loadLabs();
+    const note = document.createElement('p');
+    note.className = 'px-muted';
+    note.textContent = 'Experimental switches not found in other browsers. Changes apply instantly.';
+    body.appendChild(note);
+
+    const toggle = (key: keyof LabsSettings, title: string, sub: string) => {
+      const row = document.createElement('label');
+      row.className = 'px-lab-row';
+      row.innerHTML = `<div><b>${escapeHtml(title)}</b><div class="px-muted">${escapeHtml(sub)}</div></div>`;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'px-switch';
+      cb.checked = Boolean(l[key]);
+      cb.addEventListener('change', () => {
+        (l as unknown as Record<string, unknown>)[key] = cb.checked;
+        saveLabs(l);
+      });
+      row.appendChild(cb);
+      body.appendChild(row);
+    };
+
+    toggle('ultraSmooth', 'Ultra-Smooth Render Profile', 'GPU-composited UI layers, containment & 120 Hz-friendly easing');
+    toggle('glassUi', 'Aurora Glass UI', 'macOS-style translucent vibrancy on toolbar, menus & panels');
+    toggle('reduceMotion', 'Reduce Motion', 'Disable UI animations for max responsiveness on low-end PCs');
+    toggle('compactUi', 'Compact Density', 'Slimmer tab strip & toolbar — more room for pages');
+    toggle('focusMode', 'Focus Mode', 'Hide bookmarks bar & extras (Ctrl+Shift+F)');
+    toggle('dockRequiresPin', 'PIN-protect Stealth App Dock', 'Ask for vault PIN before revealing hidden apps');
+
+    const wpTitle = document.createElement('div');
+    wpTitle.className = 'apps-sec-label';
+    wpTitle.textContent = 'Custom Wallpaper (your own picture)';
+    body.appendChild(wpTitle);
+
+    const wpRow = document.createElement('div');
+    wpRow.className = 'px-row';
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = 'image/*';
+    file.className = 'hidden';
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'primary-sm-btn';
+    pick.textContent = l.wallpaper ? 'Change Picture' : 'Choose Picture';
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'pane-btn';
+    clear.textContent = 'Remove';
+    pick.addEventListener('click', () => file.click());
+    clear.addEventListener('click', () => { l.wallpaper = ''; saveLabs(l); showToast('Wallpaper removed'); });
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      if (f.size > 4 * 1024 * 1024) { showToast('Please pick an image under 4 MB'); return; }
+      const reader = new FileReader();
+      reader.onload = () => { l.wallpaper = String(reader.result || ''); saveLabs(l); showToast('Wallpaper applied ✨'); };
+      reader.readAsDataURL(f);
+    });
+    wpRow.append(pick, clear, file);
+    body.appendChild(wpRow);
+
+    const slider = (key: 'wallpaperDim' | 'wallpaperBlur', title: string, max: number) => {
+      const row = document.createElement('label');
+      row.className = 'px-lab-row';
+      row.innerHTML = `<div><b>${escapeHtml(title)}</b></div>`;
+      const r = document.createElement('input');
+      r.type = 'range';
+      r.min = '0';
+      r.max = String(max);
+      r.value = String(l[key]);
+      r.addEventListener('input', () => { l[key] = Number(r.value); saveLabs(l); });
+      row.appendChild(r);
+      body.appendChild(row);
+    };
+    slider('wallpaperDim', 'Wallpaper dim', 90);
+    slider('wallpaperBlur', 'Wallpaper blur', 30);
+
+    const accTitle = document.createElement('div');
+    accTitle.className = 'apps-sec-label';
+    accTitle.textContent = 'Signature Accents';
+    body.appendChild(accTitle);
+    const accRow = document.createElement('div');
+    accRow.className = 'px-row';
+    for (const c of ['#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#f87171']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'px-accent-dot';
+      b.style.background = c;
+      b.title = c;
+      b.addEventListener('click', () => { state.accentColor = c; applyTheme(state.theme, c); void api.setAccentColor(c); });
+      accRow.appendChild(b);
+    }
+    body.appendChild(accRow);
+
+    const keys = document.createElement('div');
+    keys.className = 'px-muted px-keys';
+    keys.innerHTML = '<b>Secret shortcuts:</b> Ctrl+K palette · Ctrl+Shift+A stealth dock · Ctrl+Shift+F focus · Ctrl+Shift+H hide tab · Alt+X / Ctrl+Shift+L lock · Ctrl+Alt+Shift+L labs · type <code>cybercore://labs</code> in the omnibox';
+    body.appendChild(keys);
+  });
+}
+
+function handleV25Keys(e: KeyboardEvent): boolean {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  if (ctrl && e.altKey && e.shiftKey && key === 'l') { e.preventDefault(); openCyberLabs(); return true; }
+  if (ctrl && !e.shiftKey && key === 'k') { e.preventDefault(); openCommandPalette(); return true; }
+  if (ctrl && e.shiftKey && key === 'p') { e.preventDefault(); openCommandPalette(); return true; }
+  if (ctrl && e.shiftKey && key === 'a') { e.preventDefault(); void openStealthDock(); return true; }
+  if (ctrl && e.shiftKey && key === 'f') { e.preventDefault(); toggleFocusMode(); return true; }
+  return false;
+}
+
+function interceptV25Url(raw: string): boolean {
+  const t = raw.trim().toLowerCase();
+  if (t === 'cybercore://labs' || t === 'chrome://flags' || t === 'cybercore://flags') { openCyberLabs(); return true; }
+  if (t === 'cybercore://dock' || t === 'cybercore://apps') { void openStealthDock(); return true; }
+  if (t === 'cybercore://palette' || t === '>') { openCommandPalette(); return true; }
+  return false;
+}
+
+function bindV25(): void {
+  applyLabs();
+  window.addEventListener('keydown', (e) => { if (handleV25Keys(e)) e.stopImmediatePropagation(); }, true);
+  api.onOpenModalKind((kind) => {
+    if (kind === 'palette') openCommandPalette();
+    else if (kind === 'dock') void openStealthDock();
+    else if (kind === 'labs') openCyberLabs();
+  });
+  api.onTriggerAction((action) => {
+    if (action === 'palette') openCommandPalette();
+    else if (action === 'focus') toggleFocusMode();
+  });
+}
+
 async function init(): Promise<void> {
   state = await api.getSnapshot();
   applyTheme(state.theme, state.accentColor);
   updateGlobalHeaderUI();
   bindEvents();
+  bindV25();
   rebuildGrid();
   if (state.isLocked) {
     lockScreen.classList.remove('hidden');

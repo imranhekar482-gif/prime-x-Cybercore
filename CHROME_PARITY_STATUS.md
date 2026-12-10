@@ -1,5 +1,15 @@
 # PRIME X CYBERCORE™ v2.1 — Chrome Parity & Release Status
 
+## New in v2.5.0 — "Aurora Core"
+
+- **New logo**: aurora hexagon (violet → cyan → mint) with orbital ring and ice-white X; new app icon + titlebar wordmark.
+- **Command Palette** (`Ctrl+K` / `Ctrl+Shift+P`): fuzzy search over tabs, actions, bookmarks, apps and stealth apps, or type a URL.
+- **Stealth App Dock** (`Ctrl+Shift+A`, `cybercore://dock`): keep any web app hidden inside the browser; hide/reveal per app; optionally PIN-locked with the vault PIN.
+- **Cyber Labs hidden settings** (`Ctrl+Alt+Shift+L`, `cybercore://labs`, `chrome://flags`): Ultra-Smooth render profile, Aurora Glass (mac-style vibrancy), Reduce Motion, Compact density, Focus Mode (`Ctrl+Shift+F`), custom wallpaper from your own picture (dim/blur), signature accent colors.
+- **Smoothness**: zero-copy GPU uploads, smooth scrolling, native GPU memory buffers, back/forward cache, parallel downloads, D3D11 video decode; GPU-composited UI layers.
+- Shortcuts work even while a web page has focus.
+- GitHub folder push stays in Secret Vault → GitHub.
+
 ## Completed in v2.1.0 (Verified via CDP & Production Build)
 1. **Chrome Extensions Popover (`🧩`) + Full-Page Manager (`cybercore://extensions`):**
    - Toolbar `🧩` opens Chrome-style Extensions popover (`Pin 📌` toggle + loaded extensions list + `Manage extensions`).

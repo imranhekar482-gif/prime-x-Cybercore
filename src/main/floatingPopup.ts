@@ -530,7 +530,7 @@ export class FloatingPopupController {
     return `${commonHead}
       <div class="scroll-body">
         <div class="brand-banner">
-          <span>PRIME X CYBERCORE™ v2.1</span>
+          <span>PRIME X CYBERCORE™ v2.5</span>
           <span style="font-size:11px;opacity:0.85;">${isIsolated ? 'Isolated' : 'Shared'}</span>
         </div>
 
@@ -609,12 +609,15 @@ export class FloatingPopupController {
           <button class="row-btn" onclick="act('devTools')"><span>Developer Tools</span><span class="row-hint">F12</span></button>
           <button class="row-btn" onclick="act('modal', 'proxy')"><span>Tab Proxy Settings</span></button>
           <button class="row-btn" onclick="act('modal', 'workspaces')"><span>Operators &amp; Workspaces</span></button>
+          <div class="sep"></div>
+          <button class="row-btn" onclick="act('modal', 'palette')"><span>⌘ Command Palette</span><span class="row-hint">Ctrl+K</span></button>
+          <button class="row-btn" onclick="act('modal', 'dock')"><span>🕶 Stealth App Dock</span><span class="row-hint">Ctrl+Shift+A</span></button>
         </div>
       </div>
 
       <div class="footer-bar">
         <button class="foot-btn" onclick="act('navigate', 'cybercore://settings')">⚙ Settings</button>
-        <button class="foot-btn" onclick="act('navigate', 'cybercore://about')">About v2.1</button>
+        <button class="foot-btn" onclick="act('navigate', 'cybercore://about')">About v2.5</button>
         <button class="foot-btn" onclick="act('exit')">Exit</button>
       </div>
     ${commonScript}`;
