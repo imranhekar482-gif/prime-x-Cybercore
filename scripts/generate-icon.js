@@ -81,168 +81,63 @@ function segmentMetrics(px, py, x1, y1, x2, y2) {
  * - Glowing Neon Cyan + Matrix Emerald + Prime Gold cyber-blade "X" emblem
  */
 function createPrimeCyberIconPng(size) {
+  // v2.5 "Aurora Core" — squircle app tile, aurora gradient, white light-beam X, glowing core
   const width = size;
   const height = size;
   const raw = Buffer.alloc((width * 4 + 1) * height);
-
-  const cx = (width - 1) / 2;
-  const cy = (height - 1) / 2;
-  const hexR = size * 0.42;
-  const borderW = Math.max(1.2, size * 0.032);
-  const innerHexR = hexR - borderW * 2.1;
-
-  // Aggressive cyber-blade X coordinates
-  const xSpan = size * 0.21;
-  const bladeHalf = Math.max(1.0, size * 0.048);
-
-  // Palette: Prime Cyber-Hacker (Obsidian + Matrix Emerald + Electric Cyan + Prime Gold core)
-  const bgTop = [30, 27, 75];      // v2.5 Aurora core: indigo night
-  const bgBottom = [5, 6, 15];
-  const neonCyan = [34, 211, 238];     // #22d3ee
-  const neonEmerald = [52, 211, 153];  // #34d399 aurora mint
-  const auroraViolet = [167, 139, 250]; // #a78bfa
-  const primeGold = [186, 230, 253];   // v2.5: ice-blue tips (#bae6fd)
-  const whiteHot = [240, 253, 250];    // #f0fdfa
+  const c = (size - 1) / 2;
+  const half = size * 0.46;
+  const violet = [139, 92, 246];
+  const cyan = [34, 211, 238];
+  const mint = [52, 211, 153];
+  const deep = [15, 23, 42];
+  const white = [255, 255, 255];
+  const ss = 3; // supersampling for crisp edges
 
   for (let y = 0; y < height; y++) {
     const rowStart = y * (width * 4 + 1);
     raw[rowStart] = 0;
-
     for (let x = 0; x < width; x++) {
+      let accR = 0, accG = 0, accB = 0, accA = 0;
+      for (let sy = 0; sy < ss; sy++) {
+        for (let sx = 0; sx < ss; sx++) {
+          const px = x + (sx + 0.5) / ss - 0.5 - c;
+          const py = y + (sy + 0.5) / ss - 0.5 - c;
+          // Superellipse (squircle), n = 5
+          const n = 5;
+          const q = Math.pow(Math.abs(px) / half, n) + Math.pow(Math.abs(py) / half, n);
+          if (q > 1) continue;
+          // Diagonal aurora gradient
+          const t = Math.max(0, Math.min(1, (px + py) / (half * 2) + 0.5));
+          let rgb = t < 0.5 ? mixColor(violet, cyan, t * 2) : mixColor(cyan, mint, (t - 0.5) * 2);
+          // Deep vignette toward bottom-right for depth
+          rgb = mixColor(rgb, deep, Math.max(0, (py / half)) * 0.35);
+          // Glass highlight top
+          if (py < -half * 0.2) rgb = mixColor(rgb, white, Math.min(0.18, (-py / half - 0.2) * 0.25));
+          // Light-beam X
+          const span = half * 0.5;
+          const bw = half * 0.11;
+          const m1 = segmentMetrics(px, py, -span, -span, span, span);
+          const m2 = segmentMetrics(px, py, -span, span, span, -span);
+          const d = Math.min(m1.dist, m2.dist);
+          const glow = Math.max(0, 1 - d / (bw * 3));
+          rgb = mixColor(rgb, white, glow * glow * 0.35);
+          if (d < bw) rgb = mixColor(rgb, white, Math.min(1, (bw - d) / 1.2 + 0.6));
+          // Core
+          const cd = Math.hypot(px, py);
+          if (cd < bw * 1.5) rgb = mixColor(rgb, cyan, 1 - cd / (bw * 1.5));
+          // Edge rim
+          if (q > 0.93) rgb = mixColor(rgb, white, (q - 0.93) * 2.2);
+          accR += rgb[0]; accG += rgb[1]; accB += rgb[2]; accA += 1;
+        }
+      }
       const idx = rowStart + 1 + x * 4;
-      const dx = x - cx;
-      const dy = y - cy;
-
-      // Rotate coordinates 90 deg for pointy-top hexagon (sdHexagon flat-top -> swap dx,dy)
-      const sd = sdHexagon(dy, dx, hexR);
-      const outerAlpha = Math.max(0, Math.min(1, 0.85 - sd));
-      if (outerAlpha <= 0) {
-        raw[idx] = 0;
-        raw[idx + 1] = 0;
-        raw[idx + 2] = 0;
-        raw[idx + 3] = 0;
-        continue;
-      }
-
-      const vNorm = y / Math.max(1, height - 1);
-      let rgb = mixColor(bgTop, bgBottom, vNorm);
-
-      // Subtle hacker scanline texture inside the dark carbon core
-      if (false) {
-        rgb = mixColor(rgb, [16, 36, 48], 0.28);
-      }
-
-      // Inner ambient cyber radial glow
-      const cDist = Math.hypot(dx, dy) / (size * 0.45);
-      if (cDist < 1) {
-        const glow = Math.pow(1 - cDist, 2.0) * 0.34;
-        rgb = mixColor(rgb, [6, 78, 92], glow);
-      }
-
-      // Outer luminous hexagonal neon frame (Cyan -> Matrix Emerald gradient)
-      const edgeDist = -sd;
-      if (edgeDist < borderW) {
-        const tRim = Math.max(0, Math.min(1, ((dx + dy) / (hexR * 2.4)) + 0.5));
-        const rimCol = tRim < 0.5
-          ? mixColor(auroraViolet, neonCyan, tRim * 2)
-          : mixColor(neonCyan, neonEmerald, (tRim - 0.5) * 2);
-        const rimIntensity = 0.72 + 0.28 * Math.sin((edgeDist / borderW) * Math.PI);
-        rgb = mixColor(rgb, rimCol, rimIntensity);
-      } else if (edgeDist < borderW * 2.2) {
-        const innerGlow = Math.pow(1 - (edgeDist - borderW) / (borderW * 1.2), 1.6) * 0.35;
-        rgb = mixColor(rgb, neonCyan, innerGlow);
-      }
-
-      // Thin secondary inner HUD circuit hex ring
-      const sdInner = Math.abs(sdHexagon(dy, dx, innerHexR));
-      const hudLineW = Math.max(0.65, size * 0.008);
-      if (sdInner < hudLineW) {
-        // Break HUD ring into tactical segments (skip near cardinal axes)
-        const angle = Math.atan2(dy, dx);
-        const segWave = Math.abs(Math.sin(angle * 3));
-        if (segWave > 0.22) {
-          rgb = mixColor(rgb, neonEmerald, 0.45 * (1 - sdInner / hudLineW));
-        }
-      }
-
-      // v2.5 tilted orbital ring (Aurora Core signature)
-      {
-        const ang = -28 * Math.PI / 180;
-        const rx = dx * Math.cos(ang) + dy * Math.sin(ang);
-        const ry = -dx * Math.sin(ang) + dy * Math.cos(ang);
-        const e = Math.hypot(rx / (size * 0.36), ry / (size * 0.13));
-        const ew = Math.max(0.018, 1.1 / size);
-        if (Math.abs(e - 1) < ew * 2.2 && size >= 32) {
-          const k = 1 - Math.abs(e - 1) / (ew * 2.2);
-          rgb = mixColor(rgb, mixColor(auroraViolet, neonCyan, (rx / (size * 0.36) + 1) / 2), 0.7 * k);
-        }
-      }
-
-      // Precision cyber-HUD reticle ring behind the X
-      const ringDist = Math.abs(Math.hypot(dx, dy) - size * 0.26);
-      if (ringDist < Math.max(0.7, size * 0.009) && (Math.abs(dx) > size * 0.07 && Math.abs(dy) > size * 0.07)) {
-        rgb = mixColor(rgb, neonCyan, 0.42);
-      }
-
-      // Sharp chiseled cyber-blade X (tapers slightly toward razor tips)
-      const m1 = segmentMetrics(dx, dy, -xSpan, -xSpan, xSpan, xSpan);
-      const m2 = segmentMetrics(dx, dy, -xSpan, xSpan, xSpan, -xSpan);
-
-      const taper1 = 1 - Math.pow(Math.abs(m1.t - 0.5) * 2, 3) * 0.42;
-      const taper2 = 1 - Math.pow(Math.abs(m2.t - 0.5) * 2, 3) * 0.42;
-      const w1 = bladeHalf * taper1;
-      const w2 = bladeHalf * taper2;
-
-      // Neon aura behind the X
-      const minD = Math.min(m1.dist, m2.dist);
-      if (minD < bladeHalf * 2.6) {
-        const aura = Math.pow(1 - minD / (bladeHalf * 2.6), 2.1) * 0.42;
-        rgb = mixColor(rgb, neonCyan, aura);
-      }
-
-      // Slash 1 (top-left to bottom-right): Matrix Emerald -> Electric Cyan
-      const a1 = Math.max(0, Math.min(1, w1 + 0.65 - m1.dist));
-      if (a1 > 0) {
-        const col1 = mixColor(neonEmerald, neonCyan, m1.t);
-        const ridge1 = Math.max(0, 1 - m1.dist / Math.max(0.5, w1)) * 0.35;
-        rgb = mixColor(rgb, mixColor(col1, whiteHot, ridge1), a1);
-      }
-
-      // Dark cyber slash shadow where Slash 2 crosses Slash 1
-      const crossCut = Math.max(0, Math.min(1, w2 * 1.45 + 0.6 - m2.dist));
-      if (a1 > 0 && crossCut > 0) {
-        rgb = mixColor(rgb, [2, 6, 14], crossCut * 0.72);
-      }
-
-      // Slash 2 (bottom-left to top-right): Electric Cyan -> Prime Gold-White tip
-      const a2 = Math.max(0, Math.min(1, w2 + 0.65 - m2.dist));
-      if (a2 > 0) {
-        const col2 = m2.t < 0.5
-          ? mixColor(neonCyan, whiteHot, m2.t * 1.4)
-          : mixColor(whiteHot, primeGold, (m2.t - 0.5) * 1.5);
-        rgb = mixColor(rgb, col2, a2);
-      }
-
-      // Central Prime Diamond Core Flare
-      const coreDiamond = (Math.abs(dx) + Math.abs(dy)) / (size * 0.085);
-      if (coreDiamond < 1) {
-        rgb = mixColor(rgb, whiteHot, Math.pow(1 - coreDiamond, 1.5) * 0.92);
-      }
-
-      // 4 micro circuit nodes at X outer corners
-      const nodeR = Math.max(0.8, size * 0.017);
-      const nodeOff = xSpan * 1.14;
-      for (const [nx, ny] of [[-nodeOff, -nodeOff], [nodeOff, -nodeOff], [-nodeOff, nodeOff], [nodeOff, nodeOff]]) {
-        const nd = Math.hypot(dx - nx, dy - ny);
-        if (nd < nodeR) {
-          rgb = mixColor(rgb, nx * ny > 0 ? neonEmerald : primeGold, 1 - nd / nodeR);
-        }
-      }
-
-      raw[idx] = clampByte(rgb[0]);
-      raw[idx + 1] = clampByte(rgb[1]);
-      raw[idx + 2] = clampByte(rgb[2]);
-      raw[idx + 3] = clampByte(outerAlpha * 255);
+      const n2 = ss * ss;
+      if (accA === 0) { raw[idx] = raw[idx + 1] = raw[idx + 2] = raw[idx + 3] = 0; continue; }
+      raw[idx] = clampByte(accR / accA);
+      raw[idx + 1] = clampByte(accG / accA);
+      raw[idx + 2] = clampByte(accB / accA);
+      raw[idx + 3] = clampByte((accA / n2) * 255);
     }
   }
 

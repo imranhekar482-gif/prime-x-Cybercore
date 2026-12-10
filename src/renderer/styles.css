@@ -1,27 +1,27 @@
 :root {
-  --bg-app: #201c22;
-  --bg-surface: #2d2730;
-  --bg-elevated: #3a323e;
-  --bg-input: #1b171d;
-  --bg-pane-header: #262129;
-  --bg-pane-viewport: #171419;
-  --border-color: #413846;
-  --border-strong: #594d60;
-  --text-primary: #f1f3f4;
-  --text-secondary: #b9b3be;
-  --text-muted: #8a8390;
-  --accent: #a8c7fa;
-  --accent-strong: #1a73e8;
-  --accent-soft: rgba(168, 199, 250, 0.14);
+  --bg-app: #0e0f13;
+  --bg-surface: #17181d;
+  --bg-elevated: #20222a;
+  --bg-input: #0b0c10;
+  --bg-pane-header: #15161b;
+  --bg-pane-viewport: #0b0c0f;
+  --border-color: #262832;
+  --border-strong: #363947;
+  --text-primary: #f2f3f7;
+  --text-secondary: #a9adbd;
+  --text-muted: #757a8c;
+  --accent: #7dd3fc;
+  --accent-strong: #3b82f6;
+  --accent-soft: rgba(125, 211, 252, 0.13);
   --success: #3fb950;
   --warning: #fbbc04;
   --danger: #f87171;
-  --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 22px 60px rgba(0, 0, 0, 0.6);
 }
 
 html[data-theme='light'] {
-  --bg-app: #dee1e6;
-  --bg-surface: #f1f3f4;
+  --bg-app: #e9ebf0;
+  --bg-surface: #f7f8fa;
   --bg-elevated: #ffffff;
   --bg-input: #e8eaed;
   --bg-pane-header: #f1f3f4;
@@ -102,7 +102,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   background: var(--bg-app);
   color: var(--text-primary);
   font-size: 12px;
@@ -1822,3 +1822,66 @@ html.px-focus .brand-wordmark { display: none !important; }
 .px-accent-dot:hover { transform: scale(1.12); }
 .px-keys { margin-top: 14px; }
 .px-keys code { background: var(--bg-input); padding: 1px 5px; border-radius: 4px; }
+
+
+/* ==========================================================================
+   v2.5.0 "Aurora Core" look — floating pill tabs, Safari-style omnibox
+   ========================================================================== */
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+#titlebar { padding: 6px 0 0 10px; }
+#titlebar::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: var(--px-aurora); opacity: 0.55; pointer-events: none;
+}
+#app-shell { position: relative; }
+
+.chrome-tab-strip { align-items: center; gap: 4px; }
+.chrome-tab {
+  height: 28px;
+  border-radius: 9px;
+  margin-bottom: 2px;
+  color: var(--text-muted);
+  transition: background 0.18s var(--px-ease), color 0.18s var(--px-ease), box-shadow 0.18s var(--px-ease);
+}
+.chrome-tab:hover { background: color-mix(in srgb, var(--bg-elevated) 70%, transparent); color: var(--text-primary); }
+.chrome-tab.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.06); }
+.chrome-tab.active::before {
+  content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--px-aurora);
+}
+.new-tab-btn { transition: background 0.18s var(--px-ease), transform 0.18s var(--px-ease); }
+.new-tab-btn:hover { transform: rotate(90deg); }
+
+#global-toolbar { height: 44px; padding: 0 12px; border-bottom-color: transparent; box-shadow: 0 1px 0 var(--border-color); }
+.global-url-form {
+  height: 32px;
+  padding: 2px 12px;
+  background: var(--bg-input);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-color);
+  transition: box-shadow 0.2s var(--px-ease), background 0.2s var(--px-ease);
+}
+.global-url-form:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.global-url-form:focus-within {
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft), 0 6px 20px rgba(0,0,0,0.3);
+}
+#global-url-input { font-size: 13px; letter-spacing: 0.1px; }
+.nav-round-btn, .chrome-icon-btn, .chrome-dots-btn {
+  width: 30px; height: 30px; border-radius: 9px;
+  transition: background 0.15s var(--px-ease), transform 0.12s var(--px-ease);
+}
+.nav-round-btn:active, .chrome-icon-btn:active, .chrome-dots-btn:active, .chrome-tab:active { transform: scale(0.94); }
+.chrome-avatar-btn { background: var(--px-aurora) !important; color: #0b0c10 !important; font-weight: 800; }
+.ask-gemini-btn { border-radius: 9px; }
+.chrome-load-bar { background: var(--px-aurora); height: 2px; }
+.modal-dialog { border-radius: 16px; }
+.toast-container > * { border-radius: 12px; backdrop-filter: blur(16px); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 35%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+html.px-compact #global-toolbar { height: 36px; }
