@@ -89,6 +89,25 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
   return `https://www.google.com/search?q=${q}`;
 }
 
+import type { OpenPageIcon } from './bookmarkIcons';
+import { lookupSite, type SiteInfo } from './siteLookup';
+
+export interface TaskRow {
+  slotId: number;
+  name: string;
+  memoryMb: number;
+  cpu: number;
+  sleeping: boolean;
+}
+
+export interface StageShot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  image: string;
+}
+
 function loadErrorScript(host: string, code: string, light: boolean): string {
   const reasons: Record<string, string> = {
     ERR_INTERNET_DISCONNECTED: 'You are offline. Check your internet connection.',
@@ -105,12 +124,14 @@ function loadErrorScript(host: string, code: string, light: boolean): string {
     document.title = d.host;
     const b = document.body;
     b.replaceChildren();
-    b.style.cssText = 'margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;font-family:Segoe UI,sans-serif;background:' + (d.light ? '#f4f5f8;color:#202124' : '#0e0f13;color:#f2f3f7');
+    b.style.cssText = 'margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;font-family:Segoe UI,sans-serif;background:' + (d.light ? '#f4f5f8;color:#202124' : '#1c1c1e;color:#f2f2f7');
     const add = (tag, text, css) => { const e = document.createElement(tag); e.textContent = text; e.style.cssText = css; b.append(e); return e; };
     add('h1', "Can't open " + d.host, 'margin:0;font-size:24px;font-weight:600');
     add('p', d.reason, 'margin:0;font-size:15px');
     add('p', d.code, 'margin:0;font-size:12px;opacity:.65');
-    add('button', 'Try again', 'margin-top:12px;padding:10px 20px;border:0;border-radius:11px;font:600 14px Segoe UI;background:#38bdf8;color:#0b0c10;cursor:pointer').onclick = () => location.reload();
+    add('button', 'Try again', 'margin-top:12px;padding:10px 20px;border:0;border-radius:11px;font:600 14px Segoe UI;background:#2f6bea;color:#fff;cursor:pointer').onclick = () => location.reload();
+    // Come back by itself as soon as the internet does
+    addEventListener('online', () => location.reload(), { once: true });
   })()`;
 }
 
@@ -121,6 +142,7 @@ export class GridManager {
   private webContentsToSlot = new Map<number, number>();
   private initQueue: number[] = [];
   private queueRunning = false;
+  private slotInits = new Map<number, Promise<void>>();
   private overlayActive = false;
   private zoomedSlotId: number | null = null;
   private minToolbarY = 80;
@@ -158,6 +180,10 @@ export class GridManager {
       }
     }
   }
+
+  private tabSlide: { from: number; to: number; direction: number; base: Electron.Rectangle } | null = null;
+  private tabSlideTimer: NodeJS.Timeout | null = null;
+  private panelShift = 0;
 
   constructor(win: BrowserWindow, store: AppStore) {
     this.win = win;
@@ -325,6 +351,14 @@ export class GridManager {
             : urlObj.pathname;
 
           const innerRes = await (async (): Promise<Response> => {
+            if ((apiPath === '/site-lookup' || apiPath === '/preconnect') && request.method === 'POST') {
+              const { text } = JSON.parse((await request.text()) || '{}') as { text?: string };
+              if (apiPath === '/preconnect') this.preconnect(text || '');
+              const info = apiPath === '/site-lookup' ? await this.lookupSite(text || '') : null;
+              return new Response(JSON.stringify(info), {
+                headers: { 'content-type': 'application/json; charset=utf-8' }
+              });
+            }
             if (apiPath === '/shortcuts' && request.method === 'POST') {
             const rawBody = await request.text();
             const body = JSON.parse(rawBody || '{}') as {
@@ -974,7 +1008,115 @@ export class GridManager {
     this.syncAllViewVisibilityAndBounds();
   }
 
+  private activeSession(): Electron.Session {
+    return this.getSlotSession(this.store.getState().selectedSlotId || 1);
+  }
+
+  /** Uses the active tab's connection, so a proxy set on that tab is respected. */
+  public lookupSite(text: string): Promise<SiteInfo | null> {
+    return lookupSite(this.activeSession(), String(text).slice(0, 2000)).catch(() => null);
+  }
+
+  /** Open the connection before the click lands; saves a few round trips on a slow line. */
+  public preconnect(url: string): void {
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:' || u.protocol === 'http:') this.activeSession().preconnect({ url: u.origin, numSockets: 2 });
+    } catch {
+      // Not an address yet
+    }
+  }
+
+  public openPageIcons(): OpenPageIcon[] {
+    const out: OpenPageIcon[] = [];
+    for (const slot of this.slots.values()) {
+      const wc = slot.view?.webContents;
+      if (wc && !wc.isDestroyed() && slot.state.favicon) {
+        out.push({ url: wc.getURL(), favicon: slot.state.favicon, session: wc.session });
+      }
+    }
+    return out;
+  }
+
+  /** Small pictures of what is on screen, so the shell can animate the page behind a dialog. */
+  public async captureStage(): Promise<StageShot[]> {
+    const views: WebContentsView[] = [];
+    if (this.overlayActive || this.win.isDestroyed()) return [];
+    for (const slot of this.slots.values()) {
+      if (slot.view && slot.bounds?.visible && !slot.state.isHidden && !slot.state.isSleeping) views.push(slot.view);
+    }
+    if (this.geminiView && this.geminiBounds?.visible) views.push(this.geminiView);
+    const attached = views.filter((v) => this.win.contentView.children.includes(v));
+    // Big grids would take too long to capture; those fall back to the plain dim
+    if (attached.length > 4) return [];
+    const shots = await Promise.all(
+      attached.map(async (view) => {
+        try {
+          const { x, y, width, height } = view.getBounds();
+          let image = await view.webContents.capturePage();
+          if (image.isEmpty()) return null;
+          if (image.getSize().width > 1440) image = image.resize({ width: 1440, quality: 'good' });
+          return { x, y, width, height, image: `data:image/jpeg;base64,${image.toJPEG(82).toString('base64')}` };
+        } catch {
+          return null;
+        }
+      })
+    );
+    return shots.filter((shot): shot is StageShot => shot !== null);
+  }
+
+  /** Slide one tab over another. The shell sends progress once per screen refresh. */
+  public beginTabSlide(from: number, to: number, direction: number): void {
+    this.endTabSlide();
+    const a = this.slots.get(from);
+    const b = this.slots.get(to);
+    if (
+      this.overlayActive || this.zoomedSlotId !== null || !a?.view || !b?.view || !a.bounds?.visible ||
+      a.state.isHidden || b.state.isHidden || a.state.isSleeping || b.state.isSleeping
+    ) {
+      return;
+    }
+    const base = a.view.getBounds();
+    this.tabSlide = { from, to, direction: direction < 0 ? -1 : 1, base };
+    this.attachChildViewSafe(b.view);
+    b.view.setBounds({ ...base, x: base.x + base.width * this.tabSlide.direction });
+    b.view.setVisible(true);
+    // Never leave the page off screen if the shell stops reporting
+    this.tabSlideTimer = setTimeout(() => this.endTabSlide(), 1200);
+  }
+
+  public moveTabSlide(progress: number): void {
+    const s = this.tabSlide;
+    if (!s || !Number.isFinite(progress)) return;
+    const p = Math.max(0, Math.min(1, progress));
+    const from = this.slots.get(s.from)?.view;
+    const to = this.slots.get(s.to)?.view;
+    if (!from || !to || from.webContents.isDestroyed() || to.webContents.isDestroyed()) {
+      this.endTabSlide();
+      return;
+    }
+    const w = s.base.width;
+    from.setBounds({ ...s.base, x: Math.round(s.base.x - w * 0.28 * p * s.direction) });
+    to.setBounds({ ...s.base, x: Math.round(s.base.x + w * (1 - p) * s.direction) });
+  }
+
+  public endTabSlide(): void {
+    if (this.tabSlideTimer) clearTimeout(this.tabSlideTimer);
+    this.tabSlideTimer = null;
+    if (!this.tabSlide) return;
+    this.tabSlide = null;
+    this.syncAllViewVisibilityAndBounds();
+  }
+
+  public setPanelShift(px: number): void {
+    const next = Number.isFinite(px) ? Math.max(0, Math.round(px)) : 0;
+    if (next === this.panelShift) return;
+    this.panelShift = next;
+    this.syncGeminiView();
+  }
+
   public setOverlayActive(active: boolean): void {
+    if (active) this.endTabSlide();
     this.overlayActive = active;
     if (active && !this.win.isDestroyed()) {
       for (const child of [...this.win.contentView.children]) {
@@ -985,7 +1127,11 @@ export class GridManager {
   }
 
   public ensureTabsForMultiGrid(cols: number, rows: number): void {
-    const needed = Math.min(MAX_SLOTS, Math.max(1, cols * rows));
+    this.ensureOpenTabs(cols * rows);
+  }
+
+  public ensureOpenTabs(count: number): void {
+    const needed = Math.min(MAX_SLOTS, Math.max(1, count));
     if (needed <= 1) return;
     const open = [...this.store.getState().openTabIds];
     for (let id = 1; id <= MAX_SLOTS && open.length < needed; id++) {
@@ -1037,7 +1183,7 @@ export class GridManager {
     for (const [id, slot] of this.slots.entries()) {
       if (!incomingIds.has(id) && slot.view) {
         slot.bounds = slot.bounds ? { ...slot.bounds, visible: false } : null;
-        slot.view.setVisible(false);
+        if (slot.slotId !== this.tabSlide?.from) slot.view.setVisible(false);
       }
     }
 
@@ -1153,7 +1299,7 @@ export class GridManager {
       return;
     }
     view.setBounds({
-      x: Math.round(gb.x),
+      x: Math.round(gb.x) + this.panelShift,
       y: clampedY,
       width: Math.round(gb.width),
       height: clampedH
@@ -1205,6 +1351,64 @@ export class GridManager {
     void incogWin.loadURL('cybercore://incognito').catch(() => undefined);
   }
 
+  /** A plain extra window that shares the active tab's login. */
+  public openSimpleWindow(): void {
+    const partition = this.getPartitionName(this.store.getState().selectedSlotId || 1);
+    this.attachCyberProtocolToSession(session.fromPartition(partition));
+    const extra = new BrowserWindow({
+      width: 1220,
+      height: 820,
+      title: 'New window',
+      backgroundColor: '#1c1c1e',
+      webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    extra.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const history = extra.webContents.navigationHistory;
+      const key = input.key.toLowerCase();
+      if (input.alt && key === 'arrowleft') history.goBack();
+      else if (input.alt && key === 'arrowright') history.goForward();
+      else if (key === 'f5' || (input.control && key === 'r')) extra.webContents.reload();
+      else if (input.control && key === 'w') extra.close();
+      else if (input.alt && key === 'home') void extra.loadURL('cybercore://newtab').catch(() => undefined);
+      else return;
+      event.preventDefault();
+    });
+    this.auxWindows.add(extra);
+    extra.on('closed', () => this.auxWindows.delete(extra));
+    void extra.loadURL('cybercore://newtab').catch(() => undefined);
+  }
+
+  /** What each tab costs right now, for the task manager. */
+  public listTasks(): TaskRow[] {
+    const metrics = app.getAppMetrics();
+    const used = new Set<number>();
+    const rows: TaskRow[] = [];
+    for (const slotId of this.store.getState().openTabIds) {
+      const slot = this.slots.get(slotId);
+      const wc = slot?.view?.webContents;
+      const pid = wc && !wc.isDestroyed() ? wc.getOSProcessId() : 0;
+      const m = metrics.find((x) => x.pid === pid);
+      if (m) used.add(m.pid);
+      rows.push({
+        slotId,
+        name: slot?.state.title || slot?.state.url || `Tab ${slotId}`,
+        memoryMb: m ? Math.round(m.memory.workingSetSize / 1024) : 0,
+        cpu: m ? m.cpu.percentCPUUsage : 0,
+        sleeping: !m
+      });
+    }
+    const rest = metrics.filter((x) => !used.has(x.pid));
+    rows.push({
+      slotId: 0,
+      name: 'Browser itself',
+      memoryMb: Math.round(rest.reduce((sum, x) => sum + x.memory.workingSetSize, 0) / 1024),
+      cpu: rest.reduce((sum, x) => sum + x.cpu.percentCPUUsage, 0),
+      sleeping: false
+    });
+    return rows;
+  }
+
   public reloadGeminiPanel(): void {
     if (this.geminiView && !this.geminiView.webContents.isDestroyed()) {
       this.geminiView.webContents.reload();
@@ -1223,6 +1427,7 @@ export class GridManager {
     for (const slot of ordered) {
       const view = slot.view;
       if (!view) continue;
+      if (this.tabSlide && (slot.slotId === this.tabSlide.from || slot.slotId === this.tabSlide.to)) continue;
 
       if (this.overlayActive || slot.state.isSleeping || slot.state.isHidden) {
         this.detachChildViewSafe(view);
@@ -1277,6 +1482,11 @@ export class GridManager {
       return;
     }
 
+    // The page being looked at gets the connection first, then other visible panes, then the rest
+    const selected = this.store.getState().selectedSlotId || 1;
+    const rank = (id: number) => (id === selected ? 0 : this.slots.get(id)?.bounds?.visible ? 1 : 2);
+    freshIds.sort((x, y) => rank(x) - rank(y));
+
     let added = false;
     for (const slotId of freshIds) {
       const slot = this.ensureSlotRecord(slotId);
@@ -1294,6 +1504,15 @@ export class GridManager {
   private async processInitQueue(): Promise<void> {
     this.queueRunning = true;
     try {
+      const selected = this.store.getState().selectedSlotId || 1;
+      if (this.initQueue[0] === selected && this.initQueue.length > 1) {
+        this.initQueue.shift();
+        await this.initializeSlotView(selected);
+        const wc = this.slots.get(selected)?.view?.webContents;
+        for (let i = 0; i < 40 && wc && !wc.isDestroyed() && wc.isLoadingMainFrame(); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
       while (this.initQueue.length > 0 && !this.win.isDestroyed()) {
         const batch = this.initQueue.splice(0, STAGGER_BATCH_SIZE);
         await Promise.all(batch.map((slotId) => this.initializeSlotView(slotId)));
@@ -1306,7 +1525,16 @@ export class GridManager {
     }
   }
 
-  private async initializeSlotView(slotId: number): Promise<void> {
+  /** Two callers can ask for the same tab while it is being set up; they must share one page. */
+  private initializeSlotView(slotId: number): Promise<void> {
+    const running = this.slotInits.get(slotId);
+    if (running) return running;
+    const job = this.createSlotView(slotId).finally(() => this.slotInits.delete(slotId));
+    this.slotInits.set(slotId, job);
+    return job;
+  }
+
+  private async createSlotView(slotId: number): Promise<void> {
     if (this.win.isDestroyed()) return;
     const slot = this.ensureSlotRecord(slotId);
     slot.state.isQueued = false;
@@ -1357,7 +1585,7 @@ export class GridManager {
       const { shift, alt } = input;
       const k = (input.key || '').toLowerCase();
       const forwarded =
-        (ctrl && !shift && !alt && /^([twlfhjdpk0-9=+-]|tab)$/.test(k)) ||
+        (ctrl && !shift && !alt && /^([twlfhjdpkn0-9=+-]|tab)$/.test(k)) ||
         (ctrl && shift && !alt && /^([bhlnpaft+]|tab)$/.test(k)) ||
         (ctrl && shift && alt && k === 'l') ||
         (!ctrl && alt && k === 'x');
@@ -1713,7 +1941,8 @@ export class GridManager {
       slot.view.webContents.stopFindInPage('clearSelection');
       return;
     }
-    slot.view.webContents.findInPage(query, { forward, findNext });
+    // Electron's flag means "start a new search", the reverse of its name
+    slot.view.webContents.findInPage(query, { forward, findNext: !findNext });
   }
 
   public stopFindInSlot(slotId: number): void {

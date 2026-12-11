@@ -1,5 +1,7 @@
+import { savedSiteIcons } from './bookmarkIcons';
+import { geminiSpark, GEMINI_LIVE_CSS } from '../shared/brand';
 import { AppStore } from './store';
-import { getGoogleAppSvg } from './googleIcons';
+import { getGoogleAppSvg, KNOWN_LOGOS } from './googleIcons';
 import { readWallpaper } from './wallpaper';
 
 function escAttr(str: string): string {
@@ -34,7 +36,7 @@ function resolveNewTabPalette(theme: string, accentColor: string) {
     midnight: { bg: '#16192b', surface: '#1e233a', cardBg: '#252b47', tileBg: '#262b47', tileHover: '#313759', pillBg: '#232842', pillHover: '#2e3454' },
     emerald: { bg: '#13221d', surface: '#1a2e27', cardBg: '#203830', tileBg: '#213a31', tileHover: '#2a4a3f', pillBg: '#1d332c', pillHover: '#264239' },
     crimson: { bg: '#26181e', surface: '#311f27', cardBg: '#3b262f', tileBg: '#3d2730', tileHover: '#4d323d', pillBg: '#36222a', pillHover: '#452b35' },
-    dark: { bg: '#0e0f13', surface: '#17181d', cardBg: '#20222a', tileBg: '#1b1d24', tileHover: '#262933', pillBg: '#1b1d24', pillHover: '#262933' }
+    dark: { bg: '#1c1c1e', surface: '#2c2c2e', cardBg: '#2c2c2e', tileBg: '#2c2c2e', tileHover: '#3a3a3c', pillBg: '#2c2c2e', pillHover: '#3a3a3c' }
   };
 
   const c = themeBgMap[theme] || themeBgMap.dark;
@@ -54,6 +56,10 @@ export function renderNewTabHtml(store: AppStore): string {
   const data = store.getState();
   const pal = resolveNewTabPalette(data.theme, data.accentColor);
   const shortcutsJson = JSON.stringify(data.newTabShortcuts || []).replace(/</g, '\\u003c');
+  const drawnJson = JSON.stringify(
+    Object.fromEntries(['mail.google.com', 'drive.google.com', 'youtube.com'].map((h) => [h, getGoogleAppSvg(KNOWN_LOGOS[h])]))
+  ).replace(/</g, '\u003c');
+  const siteIconsJson = JSON.stringify(savedSiteIcons((data.newTabShortcuts || []).map((x) => x.url))).replace(/</g, '\\u003c');
   const quickLinksWithIcons = (data.quickLinks || []).map((q) => ({
     ...q,
     svg: getGoogleAppSvg(q.id, q.label, q.color)
@@ -351,15 +357,29 @@ export function renderNewTabHtml(store: AppStore): string {
     background: rgba(239,68,68,0.18); color: #f87171; cursor: pointer; font-size: 12.5px;
   }
 
-  /* Aurora Core start page */
+  /* Start page */
   html, body, .brand-title { font-family: 'Segoe UI Variable Display', 'Segoe UI', Roboto, Arial, sans-serif; }
   ::-webkit-scrollbar { width: 10px; }
   ::-webkit-scrollbar-thumb { background: rgba(128,134,150,0.4); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
   .wallpaper { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #000; }
   .wallpaper img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .main { padding-top: clamp(20px, 7vh, 76px); }
-  .clock { font-size: clamp(52px, 9vw, 84px); font-weight: 300; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
-  .greeting { margin: 10px 0 26px; font-size: 15px; color: var(--nt-muted); }
+  .topbar { display: none; }
+  .hello { text-align: center; margin-bottom: 30px; }
+  .hello-text { font-size: 19px; font-weight: 500; color: var(--nt-muted); }
+  .hello-clock { display: inline-flex; align-items: baseline; font-size: clamp(44px, 5vw, 64px); font-weight: 400; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .hello-clock span { display: inline-block; min-width: 1.16em; text-align: center; }
+  .hello-clock i { font-style: normal; font-weight: 400; opacity: 0.45; transform: translateY(-0.07em); }
+  .hello-clock span[data-u='s'] { color: var(--nt-accent); }
+  .hello-clock em { font-style: normal; font-size: 0.3em; font-weight: 500; letter-spacing: 0; margin-left: 0.4em; color: var(--nt-muted); }
+  .hello-clock .tick { animation: tick 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes tick { from { transform: translateY(0.16em); opacity: 0.25; } to { transform: none; opacity: 1; } }
+  .hello-date { font-size: 16px; color: var(--nt-muted); margin-top: 4px; }
+  .fav-head { width: 100%; max-width: 672px; font-size: 19px; font-weight: 650; margin: 30px 0 -10px; padding-left: 18px; }
+  .shortcut-circle img[src^='data:'], .site-preview img { background: #fff; padding: 3px; width: 32px; height: 32px; border-radius: 8px; }
+  .site-preview { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 2px 0 14px; color: var(--nt-muted); font-size: 13px; overflow-wrap: anywhere; }
+  .site-preview img, .site-preview .ph { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; flex-shrink: 0; background: var(--nt-tile-hover); padding: 5px; }
+  .site-preview b { display: block; color: var(--nt-text); font-size: 14px; font-weight: 600; }
   .brand-title { display: flex; align-items: center; gap: 9px; margin-bottom: 22px; font-size: 14px; font-weight: 700; }
   .brand-title svg { display: block; }
   .search-wrap { height: 54px; border-radius: 18px; padding: 0 10px 0 18px; transition: border-color 0.16s ease, box-shadow 0.16s ease; }
@@ -376,7 +396,7 @@ export function renderNewTabHtml(store: AppStore): string {
   .quick-ai-pill { border: 1px solid var(--nt-border); border-radius: 12px; }
   .shortcut-tile { border-radius: 16px; }
   .shortcut-circle { border-radius: 15px; width: 52px; height: 52px; box-shadow: none; border: 1px solid var(--nt-border); }
-  .avatar-pill, .acct-avatar-lg { background: linear-gradient(135deg, #8b5cf6, #22d3ee 55%, #34d399); color: #0b0c10; }
+  .avatar-pill, .acct-avatar-lg { background: #2f6bea; color: #fff; }
   .btn-pri { background: var(--nt-accent); color: #0b0c10; }
   ${data.theme === 'light' ? '.btn-pri { color: #fff; background: #1a56db; }' : ''}
   ${wp ? `
@@ -384,23 +404,25 @@ export function renderNewTabHtml(store: AppStore): string {
     --nt-surface: #17181d; --nt-card: #20222a; --nt-bg: #0e0f13;
     --nt-tile-bg: rgba(18,19,24,0.72); --nt-tile-hover: rgba(52,55,66,0.85); --nt-pill-bg: rgba(18,19,24,0.72); --nt-pill-hover: rgba(52,55,66,0.85); }
   body { background: transparent; }
-  .clock, .greeting, .brand-title, .shortcut-title, .top-link { text-shadow: 0 1px 6px rgba(0,0,0,0.55); }` : ''}
+  .hello, .fav-head, .shortcut-title { text-shadow: 0 1px 6px rgba(0,0,0,0.55); }` : ''}
   @keyframes rise { from { transform: translateY(22px) scale(0.94); } to { transform: none; } }
   @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
   .main { animation: none; }
   .main > *, .shortcut-tile { animation: rise 0.6s var(--spring) backwards, appear 0.22s ease-out backwards; }
   .main > .shortcuts-grid { animation: none; }
-  .clock { animation-delay: 0.03s; } .greeting { animation-delay: 0.05s; }
   .search-wrap { animation-delay: 0.07s; } .quick-ai-row { animation-delay: 0.1s; }
   ${Array.from({ length: 12 }, (_, i) => `.shortcut-tile:nth-child(${i + 1}) { animation-delay: ${(0.12 + i * 0.022).toFixed(3)}s; }`).join(' ')}
   .shortcut-tile { transition: background 0.15s ease-out, transform 0.45s var(--spring); }
-  .shortcut-tile:hover { transform: none; }
+  .shortcut-tile:hover { transform: none; background: transparent; }
+  .shortcut-circle { transition: transform 0.12s ease-out; }
+  .shortcuts-grid:not(:hover) .shortcut-circle { transition: transform 0.5s var(--spring); }
   .shortcut-tile:active { transform: scale(0.9); transition-duration: 0.1s; }
   .quick-ai-pill, .ai-mode-btn, .customize-btn { transition: background 0.15s ease-out, transform 0.45s var(--spring); }
   .quick-ai-pill:hover, .customize-btn:hover { transform: none; }
   .quick-ai-pill:active, .ai-mode-btn:active, .customize-btn:active { transform: scale(0.94); transition-duration: 0.1s; }
   .apps-popover, .account-popover { transform-origin: top right; animation: popGrow 0.46s var(--spring), appear 0.12s ease-out; }
   .dialog-box { animation: rise 0.5s var(--spring), appear 0.16s ease-out; }
+  ${GEMINI_LIVE_CSS}
   @keyframes popGrow { from { transform: scale(0.84); } to { transform: none; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -449,14 +471,11 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
   <main class="main">
-    <div class="brand-title"><svg width="26" height="26" viewBox="0 0 32 32" fill="none">
-  <defs><linearGradient id="ntLogo" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#8b5cf6"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
-  <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5S25.9 30.5 16 30.5 1.5 25.9 1.5 16 6.1 1.5 16 1.5Z" fill="url(#ntLogo)"/>
-  <path d="M9.5 9.5 22.5 22.5M22.5 9.5 9.5 22.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="16" cy="16" r="2.4" fill="#22d3ee" stroke="#fff"/>
-</svg><span>PRIME X CYBERCORE</span></div>
-    <div id="clock" class="clock"></div>
-    <div id="greeting" class="greeting"></div>
+    <section class="hello" aria-label="Clock">
+      <div id="hello-text" class="hello-text"></div>
+      <div id="hello-clock" class="hello-clock" role="timer" aria-live="off"><span data-u="h"></span><i>:</i><span data-u="m"></span><i>:</i><span data-u="s"></span><em data-u="p"></em></div>
+      <div id="hello-date" class="hello-date"></div>
+    </section>
 
     <form id="search-form" class="search-wrap">
       <span class="search-icon">
@@ -474,15 +493,16 @@ export function renderNewTabHtml(store: AppStore): string {
 
     <div class="quick-ai-row">
       <button type="button" id="nt-ask-gemini-btn" class="quick-ai-pill">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-        <span>Ask Gemini <span class="quick-ai-sub">Open Gemini Side Panel</span></span>
+        ${geminiSpark(18)}
+        <span>Ask Gemini</span>
       </button>
       <button type="button" class="quick-ai-pill" data-url="https://aistudio.google.com">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 12h6M12 9v6"/></svg>
-        <span>Google AI Studio <span class="quick-ai-sub">Online Gemini Workspace</span></span>
+        <span>Google AI Studio</span>
       </button>
     </div>
 
+    <h2 class="fav-head" id="fav-head">Favorites</h2>
     <div id="shortcuts-grid" class="shortcuts-grid"></div>
     <button id="shortcuts-show-btn" type="button" class="show-toggle-btn" style="display:none;"></button>
   </main>
@@ -497,13 +517,14 @@ export function renderNewTabHtml(store: AppStore): string {
       <div id="dialog-title" class="dialog-title">Add shortcut</div>
       <div class="field">
         <label for="sc-name">Name</label>
-        <input id="sc-name" type="text" placeholder="e.g. Finora" required />
+        <input id="sc-name" type="text" placeholder="e.g. Facebook" />
       </div>
       <div class="field">
-        <label for="sc-url">URL</label>
-        <input id="sc-url" type="text" placeholder="https://finora.trade" required />
+        <label for="sc-url">Web address</label>
+        <input id="sc-url" type="text" placeholder="Leave empty to find it from the name" />
       </div>
-      <div class="field">
+      <div id="site-preview" class="site-preview" aria-live="polite"></div>
+      <div class="field" style="display:none">
         <label for="sc-icon">Emoji / Icon (optional — leave blank for site logo)</label>
         <input id="sc-icon" type="text" placeholder="e.g. 🚀 or leave blank for Auto Logo" />
         <div class="emoji-picker-row" id="emoji-picker-row"></div>
@@ -517,18 +538,58 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
 <script>
+  // Clock: text changes only when a unit changes, and it rests while the tab is hidden
   (function startClock() {
-    const clock = document.getElementById('clock');
-    const greeting = document.getElementById('greeting');
-    function tick() {
+    const el = {};
+    document.querySelectorAll('#hello-clock [data-u]').forEach((n) => { el[n.dataset.u] = n; });
+    const text = document.getElementById('hello-text');
+    const date = document.getElementById('hello-date');
+    const two = (n) => String(n).padStart(2, '0');
+    let timer = 0;
+    function put(node, value, animate) {
+      if (node.textContent === value) return;
+      const first = !node.textContent;
+      node.textContent = value;
+      if (first || !animate) return;
+      node.classList.remove('tick');
+      void node.offsetWidth;
+      node.classList.add('tick');
+    }
+    function paint() {
+      clearTimeout(timer);
+      if (document.hidden) return;
       const now = new Date();
       const h = now.getHours();
-      clock.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      const hello = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-      greeting.textContent = hello + ' · ' + now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-      setTimeout(tick, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 20);
+      put(el.h, two(h % 12 || 12), true);
+      put(el.m, two(now.getMinutes()), true);
+      put(el.s, two(now.getSeconds()), true);
+      put(el.p, h < 12 ? 'AM' : 'PM');
+      put(text, 'Assalamu Alaikum, ' + (h >= 4 && h < 12 ? 'good morning' : h >= 12 && h < 17 ? 'good afternoon' : h >= 17 && h < 21 ? 'good evening' : 'good night'));
+      put(date, now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+      timer = setTimeout(paint, 1000 - now.getMilliseconds() + 4);
     }
-    tick();
+    document.addEventListener('visibilitychange', paint);
+    paint();
+  })();
+  // Icons swell under the pointer like the Mac Dock
+  (function dockMagnify() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const grid = document.getElementById('shortcuts-grid');
+    let px = 0, py = 0, pending = false, inside = false;
+    function paint() {
+      pending = false;
+      const icons = [...grid.querySelectorAll('.shortcut-circle')];
+      const boxes = icons.map((el) => el.parentElement.getBoundingClientRect());
+      icons.forEach((el, i) => {
+        const b = boxes[i];
+        const d = Math.hypot(px - (b.left + b.width / 2), py - (b.top + 42));
+        const k = inside ? Math.max(0, 1 - d / 170) : 0;
+        el.style.transform = k > 0 ? 'translateY(' + (-5 * k * k).toFixed(2) + 'px) scale(' + (1 + 0.3 * k * k).toFixed(3) + ')' : '';
+      });
+    }
+    function queue() { if (!pending) { pending = true; requestAnimationFrame(paint); } }
+    grid.addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; inside = true; queue(); });
+    grid.addEventListener('pointerleave', () => { inside = false; queue(); });
   })();
   let shortcuts = ${shortcutsJson};
   const quickLinks = ${quickLinksJson};
@@ -695,6 +756,9 @@ export function renderNewTabHtml(store: AppStore): string {
     scUrl.value = item ? item.url : '';
     scIcon.value = item && item.icon ? item.icon : '';
     scRemove.style.display = item ? 'inline-block' : 'none';
+    resetLookup();
+    showPreview('', '', '');
+    if (item) findSite();
     dialog.classList.add('open');
     setTimeout(() => scName.focus(), 30);
   }
@@ -703,6 +767,51 @@ export function renderNewTabHtml(store: AppStore): string {
     dialog.classList.remove('open');
     editingId = null;
   }
+
+  const siteIcons = ${siteIconsJson};
+  const drawn = ${drawnJson};
+  const hostOf = (url) => { try { return new URL(url).hostname.replace('www.', ''); } catch { return ''; } };
+  const post = (path, text) => fetch('/__api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  const preview = document.getElementById('site-preview');
+  let lookupTimer = 0, lookupRun = 0, found = null, pending = null;
+  function showPreview(icon, title, note) {
+    preview.replaceChildren();
+    if (!title) return;
+    const pic = document.createElement(icon ? 'img' : 'span');
+    if (icon) pic.src = icon; else pic.className = 'ph';
+    const words = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = title;
+    words.append(b, note);
+    preview.append(pic, words);
+  }
+  function resetLookup() {
+    clearTimeout(lookupTimer);
+    lookupRun++;
+    found = null;
+    pending = null;
+  }
+  function findSite() {
+    resetLookup();
+    const text = scUrl.value.trim() || scName.value.trim();
+    const run = lookupRun;
+    if (text.length < 2) { showPreview('', '', ''); return Promise.resolve(null); }
+    showPreview('', 'Looking for the site…', text);
+    pending = post('site-lookup', text).then((r) => r.json()).catch(() => null).then((info) => {
+      if (info && info.icon) siteIcons[hostOf(info.url)] = info.icon;
+      if (run !== lookupRun) return info;
+      found = info;
+      if (info) showPreview(info.icon, info.title, info.url);
+      else showPreview('', 'No site found', scUrl.value.trim() ? 'You can still save this address.' : 'Type the web address.');
+      return info;
+    });
+    return pending;
+  }
+  [scName, scUrl].forEach((input) => input.addEventListener('input', () => {
+    if (input === scName && scUrl.value.trim()) return;
+    resetLookup();
+    lookupTimer = setTimeout(findSite, 600);
+  }));
 
   async function mutateShortcuts(payload) {
     const res = await fetch('/__api/shortcuts', {
@@ -725,10 +834,18 @@ export function renderNewTabHtml(store: AppStore): string {
   });
   document.getElementById('shortcut-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const title = scName.value.trim();
-    const url = scUrl.value.trim();
+    // A typed address saves at once; only a bare name has to wait for the lookup
+    let url = scUrl.value.trim();
+    if (!url) {
+      const info = found || await (pending || findSite());
+      if (!info) { scUrl.focus(); return; }
+      url = info.url;
+    } else if (!found) {
+      (pending || findSite()).then(() => renderShortcuts());
+    }
+    const full = url.includes('://') ? url : 'https://' + url;
+    const title = scName.value.trim() || (found && found.title) || hostOf(full) || url;
     const icon = scIcon.value.trim();
-    if (!url) return;
     if (editingId) {
       await mutateShortcuts({ action: 'update', id: editingId, title, url, icon });
     } else {
@@ -750,6 +867,7 @@ export function renderNewTabHtml(store: AppStore): string {
 
   function renderShortcuts() {
     grid.innerHTML = '';
+    document.getElementById('fav-head').style.display = showShortcuts ? '' : 'none';
     if (!showShortcuts) {
       grid.style.display = 'none';
       showBtn.style.display = 'none';
@@ -774,7 +892,11 @@ export function renderNewTabHtml(store: AppStore): string {
 
       const circle = document.createElement('div');
       circle.className = 'shortcut-circle';
-      if (sc.icon && sc.icon.trim()) {
+      if (String(sc.url).startsWith('https://gemini.google.com')) {
+        circle.innerHTML = ${JSON.stringify(geminiSpark(26))};
+      } else if (!(sc.icon && sc.icon.trim()) && drawn[hostOf(sc.url)]) {
+        circle.innerHTML = drawn[hostOf(sc.url)];
+      } else if (sc.icon && sc.icon.trim()) {
         const span = document.createElement('span');
         span.className = 'shortcut-emoji';
         span.textContent = sc.icon.trim();
@@ -784,7 +906,7 @@ export function renderNewTabHtml(store: AppStore): string {
           const host = new URL(sc.url).hostname;
           const img = document.createElement('img');
           img.alt = sc.title;
-          img.src = 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64';
+          img.src = siteIcons[hostOf(sc.url)] || 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=64';
           img.onerror = () => {
             circle.textContent = (sc.title || host || 'W')[0].toUpperCase();
           };
@@ -800,6 +922,7 @@ export function renderNewTabHtml(store: AppStore): string {
 
       tile.append(more, circle, label);
       tile.addEventListener('click', () => { location.href = sc.url; });
+      tile.addEventListener('pointerenter', () => { post('preconnect', sc.url).catch(() => {}); }, { once: true });
       grid.appendChild(tile);
     });
 

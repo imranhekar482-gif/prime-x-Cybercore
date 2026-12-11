@@ -195,6 +195,7 @@ export interface AppConfigSnapshot {
   isLocked: boolean;
   cols: number;
   rows: number;
+  paneCount?: number;
   openTabIds: number[];
   selectedSlotId: number;
   zoomedSlotId: number | null;

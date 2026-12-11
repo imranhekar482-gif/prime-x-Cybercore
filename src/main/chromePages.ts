@@ -1,3 +1,4 @@
+import { brandLogo } from '../shared/brand';
 import {
   ExtensionRecord,
   GithubVaultEntry,
@@ -18,7 +19,7 @@ function escapeHtml(text: string): string {
 function getThemeVars(theme: ThemeMode, accent: string): string {
   const isLight = theme === 'light';
   const darkMap: Record<string, { bg: string; surface: string; surface2: string }> = {
-    dark: { bg: '#0e0f13', surface: '#17181d', surface2: '#20222a' },
+    dark: { bg: '#1c1c1e', surface: '#2c2c2e', surface2: '#3a3a3c' },
     midnight: { bg: '#090b12', surface: '#0f1320', surface2: '#171c30' },
     emerald: { bg: '#07100d', surface: '#0c1a15', surface2: '#13261f' },
     crimson: { bg: '#12090c', surface: '#1b0f13', surface2: '#26161b' }
@@ -39,12 +40,7 @@ function getThemeVars(theme: ThemeMode, accent: string): string {
   `;
 }
 
-const BRAND_LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 32 32" fill="none">
-  <defs><linearGradient id="pxLogo" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#8b5cf6"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
-  <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5S25.9 30.5 16 30.5 1.5 25.9 1.5 16 6.1 1.5 16 1.5Z" fill="url(#pxLogo)"/>
-  <path d="M9.5 9.5 22.5 22.5M22.5 9.5 9.5 22.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="16" cy="16" r="2.4" fill="#22d3ee" stroke="#fff"/>
-</svg>`;
+const BRAND_LOGO_SVG = brandLogo(24);
 
 export interface ExtensionsPageRenderInput {
   theme: ThemeMode;
@@ -595,7 +591,7 @@ function render() {
       <div class="card">
         <div class="row">
           <div style="display:flex;align-items:center;gap:12px">
-            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#22d3ee 55%,#34d399);color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center">P</div>
+            <div style="width:40px;height:40px;border-radius:50%;background:#2f6bea;color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center">P</div>
             <div><div><b>PRIME USER — Google Profile</b></div><div class="row-sub">Gmail, Drive, Gemini &amp; Chrome Web Store share active Google login (\${state.sessionMode === 'isolated' ? 'Per-Tab Session' : 'Shared Session'})</div></div>
           </div>
           <button class="btn primary" onclick="location.href='https://accounts.google.com'">Google Sign-in ↗</button>

@@ -13,6 +13,8 @@ import type {
   ThemeMode,
   UpdateStatusPayload
 } from '../shared/types';
+import { geminiSpark } from '../shared/brand';
+import { getGoogleAppSvg, KNOWN_LOGOS } from '../main/googleIcons';
 
 declare global {
   interface Window {
@@ -27,10 +29,10 @@ let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
 let currentSidePanelMode: SidePanelMode = 'gemini';
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.0' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.1' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.5.0').trim();
+  const clean = (raw || '2.5.1').trim();
   const match = clean.match(/^(\d+\.\d+)\.0$/);
   return match ? match[1] : clean;
 }
@@ -121,7 +123,8 @@ function showToast(message: string): void {
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = message;
-  toastContainer.appendChild(el);
+  // One at a time: they share the toolbar row, the only strip pages can never cover
+  toastContainer.replaceChildren(el);
   setTimeout(() => {
     el.classList.add('leaving');
     setTimeout(() => el.remove(), 200);
@@ -218,12 +221,8 @@ function getVisibleSlotIds(): number[] {
   if (state.cols === 1 && state.rows === 1) {
     return open;
   }
-  const count = state.cols * state.rows;
-  const result = open.slice(0, count);
-  for (let id = 1; id <= state.maxSlots && result.length < count; id++) {
-    if (!result.includes(id)) result.push(id);
-  }
-  return result;
+  // Any number of panes is allowed; cells left over stay empty
+  return open.slice(0, Math.min(state.paneCount ?? state.maxSlots, state.cols * state.rows));
 }
 
 function formatOmniboxUrl(url?: string): string {
@@ -447,9 +446,39 @@ function getSearchEngineMeta(engine: SearchEngineId): { label: string; badge: st
   return { label: 'Google', badge: 'G' };
 }
 
+function openPopupAt(button: HTMLElement, kind: Parameters<typeof api.openFloatingPopup>[0]): void {
+  const r = button.getBoundingClientRect();
+  void api.openFloatingPopup(kind, Math.max(8, Math.round(window.innerWidth - r.right - 4)), Math.round(r.bottom + 8));
+}
+
+let siteIcons: Record<string, string> = {};
+
+function siteHost(url: string | undefined): string {
+  try {
+    return new URL(url || '').hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+async function refreshSiteIcons(): Promise<void> {
+  const next = await api.getBookmarkIcons().catch(() => null);
+  if (!next || Object.keys(next).sort().join() === Object.keys(siteIcons).sort().join()) return;
+  siteIcons = next;
+  renderBookmarksBar();
+}
+
+function bookmarkLogo(url: string): string {
+  const host = siteHost(url);
+  if (host === 'gemini.google.com') return geminiSpark(15);
+  if (siteIcons[host]) return `<img class="bookmark-logo" alt="" src="${escapeHtml(siteIcons[host]).replace(/"/g, '&quot;')}" />`;
+  if (KNOWN_LOGOS[host]) return getGoogleAppSvg(KNOWN_LOGOS[host]).replace('width="28" height="28"', 'width="15" height="15"');
+  return uiIcon('globe', 14);
+}
+
 function renderBookmarksBar(): void {
   if (!state) return;
-  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false || !(state.bookmarks || []).length);
+  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false);
   bookmarksBar.innerHTML = '';
 
   for (const bm of state.bookmarks || []) {
@@ -457,8 +486,9 @@ function renderBookmarksBar(): void {
     pill.type = 'button';
     pill.className = 'bookmark-pill';
     pill.title = bm.url;
-    pill.innerHTML = `<span class="svg-wrap">${uiIcon('bookmark', 11)}</span><span>${escapeHtml(bm.title)}</span>`;
+    pill.innerHTML = `<span class="svg-wrap">${bookmarkLogo(bm.url)}</span><span>${escapeHtml(bm.title)}</span>`;
     pill.addEventListener('click', () => void navigateByGlobalMode(bm.url));
+    pill.addEventListener('pointerenter', () => api.preconnect(bm.url), { once: true });
 
     const del = document.createElement('span');
     del.className = 'bookmark-del';
@@ -474,6 +504,107 @@ function renderBookmarksBar(): void {
     pill.appendChild(del);
     bookmarksBar.appendChild(pill);
   }
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'bookmark-pill bookmark-add';
+  add.title = 'Add a site to this bar';
+  add.innerHTML =
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add</span>';
+  add.addEventListener('click', () => void openAddSite());
+  bookmarksBar.appendChild(add);
+}
+
+function openAddSite(): Promise<void> {
+  return openModal('Add site', (body) => {
+    const form = document.createElement('form');
+    form.className = 'add-site';
+    form.innerHTML = `
+      <label>Name<input class="modal-input" name="title" placeholder="e.g. Facebook" autocomplete="off" spellcheck="false" /></label>
+      <label>Web address<input class="modal-input" name="url" placeholder="Leave empty to find it from the name" autocomplete="off" spellcheck="false" /></label>
+      <div class="site-found" aria-live="polite"></div>
+      <div class="modal-row add-site-end"><button type="submit" class="primary-sm-btn">Save</button></div>`;
+    body.appendChild(form);
+    const title = form.elements.namedItem('title') as HTMLInputElement;
+    const url = form.elements.namedItem('url') as HTMLInputElement;
+    const out = form.querySelector('.site-found') as HTMLDivElement;
+    type Site = Awaited<ReturnType<typeof api.lookupSite>>;
+    let timer = 0;
+    let run = 0;
+    let found: Site = null;
+    let pending: Promise<Site> | null = null;
+
+    const show = (icon: string, head: string, note: string) => {
+      out.replaceChildren();
+      if (!head) return;
+      const pic = document.createElement(icon ? 'img' : 'span');
+      pic.className = 'site-pic';
+      if (icon) (pic as HTMLImageElement).src = icon;
+      const words = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = head;
+      words.append(b, note);
+      out.append(pic, words);
+    };
+    const reset = () => {
+      window.clearTimeout(timer);
+      run++;
+      found = null;
+      pending = null;
+    };
+    const find = (): Promise<Site> => {
+      reset();
+      const text = url.value.trim() || title.value.trim();
+      const mine = run;
+      if (text.length < 2) {
+        show('', '', '');
+        return Promise.resolve(null);
+      }
+      show('', 'Looking for the site…', text);
+      const job = api
+        .lookupSite(text)
+        .catch(() => null)
+        .then((info) => {
+          if (mine !== run) return info;
+          found = info;
+          if (info) show(info.icon, info.title, info.url);
+          else show('', 'No site found', url.value.trim() ? 'You can still save this address.' : 'Type the web address.');
+          return info;
+        });
+      pending = job;
+      return job;
+    };
+    for (const input of [title, url]) {
+      input.addEventListener('input', () => {
+        if (input === title && url.value.trim()) return;
+        reset();
+        timer = window.setTimeout(() => void find(), 600);
+      });
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      // A typed address saves at once; only a bare name has to wait for the lookup
+      let address = url.value.trim();
+      if (!address) {
+        const info = found || (await (pending || find()));
+        if (!info) {
+          url.focus();
+          return;
+        }
+        address = info.url;
+      } else {
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(address)) address = `https://${address}`;
+        if (!found) void (pending || find()).then(() => refreshSiteIcons());
+      }
+      const name = title.value.trim() || found?.title || siteHost(address) || address;
+      state.bookmarks = await api.addBookmark(name, address);
+      closeModal();
+      renderBookmarksBar();
+      updateBookmarkStar();
+      void refreshSiteIcons();
+    });
+    window.setTimeout(() => title.focus(), 60);
+  });
 }
 
 function updateBookmarkStar(): void {
@@ -542,7 +673,11 @@ function updateGlobalHeaderUI(): void {
   chromeLoadBar.classList.toggle('hidden', !selectedSlot?.isLoading);
 
   const seMeta = getSearchEngineMeta(state.searchEngine || 'google');
-  searchEngineBadge.textContent = seMeta.badge;
+  if ((state.searchEngine || 'google') === 'google') {
+    searchEngineBadge.innerHTML = getGoogleAppSvg('google').replace('width="28" height="28"', 'width="15" height="15"');
+  } else {
+    searchEngineBadge.textContent = seMeta.badge;
+  }
   searchEngineBadge.title = `Search Engine: ${seMeta.label} (Click to switch)`;
   globalUrlInput.placeholder = `Search ${seMeta.label} or type a URL`;
 
@@ -557,11 +692,46 @@ function updateGlobalHeaderUI(): void {
     zoomBanner.classList.add('hidden');
   }
 
-  winMaxBtn.innerHTML = state.isMaximized ? '&#x2750;' : '&#x25A1;';
   syncToolbarExtensionActions();
 }
 
+/** Critically damped spring: fast start, soft landing, no wobble (how iPhone pages move). */
+function glideCurve(ms: number): number {
+  const x = (ms / 1000) * 19;
+  return 1 - (1 + x) * Math.exp(-x);
+}
+const GLIDE_MS = 380;
+
+let tabSlideRun = 0;
+
+function slideTabs(from: number, to: number): void {
+  const ids = getVisibleSlotIds();
+  const single = state.cols === 1 && state.rows === 1 && state.zoomedSlotId === null;
+  const run = ++tabSlideRun;
+  if (from === to || !single || modalOpen || geminiPanelOpen || motionOff() || !ids.includes(from) || !ids.includes(to)) {
+    api.endTabSlide();
+    return;
+  }
+  api.beginTabSlide(from, to, ids.indexOf(to) > ids.indexOf(from) ? 1 : -1);
+  let t0 = 0;
+  const step = (now: number) => {
+    if (run !== tabSlideRun) return;
+    if (!t0) t0 = now;
+    if (now - t0 >= GLIDE_MS) {
+      api.endTabSlide();
+      return;
+    }
+    api.moveTabSlide(glideCurve(now - t0));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function selectSlot(slotId: number, notifyMain = true): void {
+  if (slotId !== state.selectedSlotId && !findBar.classList.contains('hidden')) closeFindBar();
+  slideTabs(state.selectedSlotId, slotId);
+  // Opening a sleeping tab is enough to wake it
+  if (state.cols === 1 && state.rows === 1 && state.slots[slotId]?.isSleeping) void api.wakeSlot(slotId);
   state.selectedSlotId = slotId;
   if (notifyMain) {
     void api.setSelectedSlot(slotId);
@@ -876,10 +1046,10 @@ function syncBoundsNow(): void {
   }
 
   let geminiBounds: SidePanelBoundsPayload | null = null;
-  if (geminiPanelOpen && !geminiSidePanel.classList.contains('hidden')) {
+  if (!geminiSidePanel.classList.contains('hidden')) {
     const gr = geminiPanelViewport.getBoundingClientRect();
     geminiBounds = {
-      x: Math.round(gr.left),
+      x: Math.round(gr.left - panelShift),
       y: Math.round(gr.top),
       width: Math.max(0, Math.round(gr.width)),
       height: Math.max(0, Math.round(gr.height)),
@@ -902,10 +1072,53 @@ function toggleGeminiPanel(forceOpen?: boolean, mode?: SidePanelMode): void {
   if (titleEl) {
     titleEl.textContent = currentSidePanelMode === 'customize' ? 'Customize Browser' : 'Gemini';
   }
+  const wasOpen = geminiPanelOpen;
   geminiPanelOpen = typeof forceOpen === 'boolean' ? forceOpen : !geminiPanelOpen;
-  geminiSidePanel.classList.toggle('hidden', !geminiPanelOpen);
   askGeminiBtn.classList.toggle('active', geminiPanelOpen && currentSidePanelMode === 'gemini');
+  if (wasOpen !== geminiPanelOpen) slidePanel(geminiPanelOpen);
+  else scheduleBoundsSync();
+}
+
+let panelRun = 0;
+let panelShift = 0;
+
+/** The panel frame and the live page inside it move together, one step per screen refresh. */
+function slidePanel(open: boolean): void {
+  const run = ++panelRun;
+  const apply = (px: number) => {
+    panelShift = px;
+    geminiSidePanel.style.transform = px ? `translateX(${px}px)` : '';
+    api.setPanelShift(px);
+  };
+  const finish = () => {
+    if (!open) geminiSidePanel.classList.add('hidden');
+    apply(0);
+    scheduleBoundsSync();
+  };
+  if (motionOff() || modalOpen) {
+    geminiSidePanel.classList.toggle('hidden', !open);
+    finish();
+    return;
+  }
+  const wasHidden = geminiSidePanel.classList.contains('hidden');
+  geminiSidePanel.classList.remove('hidden');
+  const width = geminiSidePanel.offsetWidth;
+  const start = wasHidden ? width : panelShift;
+  const end = open ? 0 : width;
+  apply(start);
   scheduleBoundsSync();
+  let t0 = 0;
+  const step = (now: number) => {
+    if (run !== panelRun) return;
+    if (!t0) t0 = now;
+    if (now - t0 >= GLIDE_MS) {
+      finish();
+      return;
+    }
+    apply(Math.round(start + (end - start) * glideCurve(now - t0)));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 async function navigateByGlobalMode(rawInput: string): Promise<void> {
@@ -937,6 +1150,36 @@ async function toggleZoom(slotId: number | null): Promise<void> {
 }
 
 let modalCloseTimer: number | null = null;
+let stageRun = 0;
+const stage = document.getElementById('stage') as HTMLDivElement;
+
+/** Put a picture of the page where the page was, so it can sink back behind the dialog. */
+async function raiseStage(): Promise<void> {
+  const run = ++stageRun;
+  if (motionOff() || stage.childElementCount > 0) return;
+  const shots = await Promise.race([
+    api.captureStage().catch(() => []),
+    new Promise<[]>((resolve) => window.setTimeout(() => resolve([]), 140))
+  ]);
+  if (run !== stageRun || !modalOpen || shots.length === 0) return;
+  const cards = await Promise.all(
+    shots.map(async (shot) => {
+      const img = new Image();
+      img.src = shot.image;
+      img.style.cssText = `left:${shot.x}px;top:${shot.y}px;width:${shot.width}px;height:${shot.height}px`;
+      await img.decode().catch(() => undefined);
+      return img;
+    })
+  );
+  if (run !== stageRun || !modalOpen) return;
+  stage.replaceChildren(...cards);
+}
+
+function clearStage(): void {
+  stageRun++;
+  stage.classList.remove('sunk');
+  stage.replaceChildren();
+}
 
 async function openModal(
   title: string,
@@ -949,13 +1192,19 @@ async function openModal(
     modalCloseTimer = null;
   }
   modalBackdrop.classList.remove('closing');
+  await raiseStage();
+  if (!modalOpen) return;
   await api.setOverlayActive(true);
+  if (!modalOpen) return;
   modalBackdrop.classList.toggle('dropdown-right', variant === 'dropdown');
   modalDialog.classList.toggle('chrome-dropdown-dialog', variant === 'dropdown');
   modalTitle.textContent = title;
   modalBody.innerHTML = '';
   renderFn(modalBody);
   modalBackdrop.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    if (modalOpen) stage.classList.add('sunk');
+  });
 }
 
 function closeModal(): void {
@@ -969,7 +1218,13 @@ function closeModal(): void {
     modalBody.innerHTML = '';
     // Never bring tabs back over the privacy lock screen
     if (lockScreen.classList.contains('hidden')) {
-      void api.setOverlayActive(false);
+      // Drop the picture only after the live page is back in front of it
+      const run = ++stageRun;
+      void api.setOverlayActive(false).then(() =>
+        window.setTimeout(() => {
+          if (run === stageRun && !modalOpen) clearStage();
+        }, 60)
+      );
       // Hand the keyboard back to the page unless the user moved on to a toolbar field
       if (document.activeElement === document.body) void api.focusSlotView(state.selectedSlotId);
     }
@@ -980,7 +1235,8 @@ function closeModal(): void {
     return;
   }
   modalBackdrop.classList.add('closing');
-  modalCloseTimer = window.setTimeout(finish, 170);
+  stage.classList.remove('sunk');
+  modalCloseTimer = window.setTimeout(finish, stage.childElementCount > 0 ? 240 : 170);
 }
 
 function openGoogleAppsModal(): void {
@@ -1038,7 +1294,9 @@ function openGoogleAppsModal(): void {
 }
 
 function openFindBar(): void {
+  const opening = findBar.classList.contains('hidden');
   findBar.classList.remove('hidden');
+  if (opening) syncBoundsNow();
   findInput.focus();
   findInput.select();
   if (findInput.value.trim()) {
@@ -1048,6 +1306,7 @@ function openFindBar(): void {
 
 function closeFindBar(): void {
   findBar.classList.add('hidden');
+  syncBoundsNow();
   findCount.textContent = '0/0';
   void api.stopFindInSlot(state.selectedSlotId);
 }
@@ -2511,7 +2770,7 @@ function bindEvents(): void {
 
   vaultQuickBtn.addEventListener('click', () => void api.navigateSlot(state.selectedSlotId, 'cybercore://settings#privacy'));
   gridExitPill.addEventListener('click', () => void applyGridDimensions(1, 1));
-  accountQuickBtn.addEventListener('click', () => void api.openFloatingPopup('account', 48, 76));
+  accountQuickBtn.addEventListener('click', () => openPopupAt(accountQuickBtn, 'account'));
 
   newTabBtn.addEventListener('click', async () => {
     const beforeLen = state.openTabIds.length;
@@ -2614,9 +2873,9 @@ function bindEvents(): void {
     globalUrlInput.blur();
   });
 
-  googleAppsBtn.addEventListener('click', () => void api.openFloatingPopup('apps', 80, 76));
-  extensionsBtn.addEventListener('click', () => void api.openFloatingPopup('extensions', 148, 76));
-  globalMenuBtn.addEventListener('click', () => void api.openFloatingPopup('menu', 12, 76));
+  googleAppsBtn.addEventListener('click', () => openPopupAt(googleAppsBtn, 'apps'));
+  extensionsBtn.addEventListener('click', () => openPopupAt(extensionsBtn, 'extensions'));
+  globalMenuBtn.addEventListener('click', () => openPopupAt(globalMenuBtn, 'menu'));
   exitZoomBtn.addEventListener('click', () => void toggleZoom(null));
 
   modalCloseBtn.addEventListener('click', closeModal);
@@ -2657,6 +2916,9 @@ function bindEvents(): void {
       } else {
         void openSecretVaultModal('pin');
       }
+    } else if (ctrl && !e.shiftKey && !e.altKey && key === 'n') {
+      e.preventDefault();
+      void api.openNewWindow();
     } else if (ctrl && e.shiftKey && key === 'n') {
       e.preventDefault();
       void api.openIncognitoWindow();
@@ -2734,7 +2996,21 @@ function bindEvents(): void {
   gridViewport.addEventListener('scroll', () => scheduleBoundsSync());
   window.addEventListener('resize', () => scheduleBoundsSync());
 
+  document.querySelectorAll('.gemini-mark').forEach((el) => (el.innerHTML = geminiSpark(16)));
+  const setIdle = () => document.documentElement.classList.toggle('px-idle', document.hidden);
+  document.addEventListener('visibilitychange', setIdle);
+  void refreshSiteIcons();
+
+  let lastFavicons = '';
   api.onSlotUpdated((slotState) => {
+    if (slotState.favicon) {
+      const key = `${siteHost(slotState.url)} ${slotState.favicon}`;
+      const host = siteHost(slotState.url);
+      if (key !== lastFavicons && !siteIcons[host] && state.bookmarks.some((b) => siteHost(b.url) === host)) {
+        lastFavicons = key;
+        void refreshSiteIcons();
+      }
+    }
     state.slots[slotState.slotId] = slotState;
     updatePaneDomFromState(slotState.slotId, slotState);
     scheduleTabStrip();
@@ -2835,7 +3111,7 @@ function bindEvents(): void {
 
 
 // ============================================================================
-// PRIME X CYBERCORE™ v2.5.0 — "Aurora Core" layer
+// PRIME X CYBERCORE™ v2.5.0 — feature layer
 // Command Palette (Ctrl+K), Stealth App Dock (Ctrl+Shift+A),
 // hidden Cyber Labs (Ctrl+Alt+Shift+L or cybercore://labs), custom wallpaper,
 // Ultra-Smooth render profile & Glass (vibrancy) UI.
@@ -2960,6 +3236,8 @@ function buildPaletteItems(): PaletteItem[] {
     act('Tabs', s.title || s.url || `Tab #${id}`, s.url || '', () => selectSlot(id));
   }
   act('Actions', 'New Tab', 'Ctrl+T', () => newTabBtn.click());
+  act('Actions', 'New Window', 'Ctrl+N', () => void api.openNewWindow());
+  act('Actions', 'Performance and Task Manager', '', () => openTaskManager());
   act('Actions', 'New Incognito Window', 'Ctrl+Shift+N', () => void api.openIncognitoWindow());
   act('Actions', 'Find in Page', 'Ctrl+F', () => openFindBar());
   act('Actions', 'History', 'Ctrl+H', () => void openSlotHistoryModal(state.selectedSlotId));
@@ -3024,9 +3302,60 @@ function fuzzyScore(text: string, query: string): number {
   return score;
 }
 
-function openCommandPalette(): void {
-  const all = buildPaletteItems();
-  void openModal('Command Palette', (body) => {
+function openTaskManager(): void {
+  void openModal('Performance and task manager', (body) => {
+    const table = document.createElement('div');
+    table.className = 'tasks';
+    const foot = document.createElement('div');
+    foot.className = 'modal-row add-site-end';
+    const rest = document.createElement('button');
+    rest.type = 'button';
+    rest.className = 'primary-sm-btn';
+    rest.textContent = 'Put other tabs to sleep';
+    rest.title = 'Frees memory. A sleeping tab loads again when you open it.';
+    rest.addEventListener('click', async () => {
+      for (const id of state.openTabIds) if (id !== state.selectedSlotId) await api.sleepSlot(id);
+      void draw();
+    });
+    foot.append(rest);
+    body.append(table, foot);
+
+    const draw = async () => {
+      const rows = await api.listTasks().catch(() => []);
+      if (!table.isConnected) return;
+      const cell = (text: string, cls = '') => {
+        const d = document.createElement('span');
+        d.textContent = text;
+        d.className = cls;
+        return d;
+      };
+      const out: HTMLElement[] = [cell('Task', 'th'), cell('Memory', 'th num'), cell('CPU', 'th num'), cell('', 'th')];
+      for (const r of rows) {
+        out.push(cell(r.name, 'name'), cell(r.sleeping ? 'Asleep' : `${r.memoryMb} MB`, 'num'), cell(r.sleeping ? '' : `${r.cpu.toFixed(1)}%`, 'num'));
+        if (r.slotId && state.openTabIds.length > 1) {
+          const end = document.createElement('button');
+          end.type = 'button';
+          end.textContent = 'Close';
+          end.addEventListener('click', async () => {
+            await closeTabAndRemember(r.slotId);
+            void draw();
+          });
+          out.push(end);
+        } else out.push(cell(''));
+      }
+      table.replaceChildren(...out);
+    };
+    void draw();
+    const timer = window.setInterval(() => {
+      if (!table.isConnected) window.clearInterval(timer);
+      else if (!table.matches(':hover')) void draw();
+    }, 2000);
+  });
+}
+
+function openCommandPalette(tabsOnly = false): void {
+  const all = buildPaletteItems().filter((it) => !tabsOnly || it.group === 'Tabs');
+  void openModal(tabsOnly ? 'Search tabs' : 'Command Palette', (body) => {
     body.classList.add('px-palette');
     const input = document.createElement('input');
     input.className = 'modal-input px-palette-input';
@@ -3260,7 +3589,7 @@ function openCyberLabs(): void {
     };
 
     toggle('ultraSmooth', 'Ultra-Smooth Render Profile', 'Keeps browser UI on its own GPU layers');
-    toggle('glassUi', 'Aurora Glass UI', 'Translucent toolbar when a wallpaper is set');
+    toggle('glassUi', 'Translucent toolbar', 'Lets your wallpaper show through the toolbar');
     toggle('reduceMotion', 'Reduce Motion', 'Turn off toolbar, tab and dialog animations');
     toggle('compactUi', 'Compact Density', 'Slimmer tab strip & toolbar — more room for pages');
     toggle('focusMode', 'Focus Mode', 'Hide bookmarks bar & extras (Ctrl+Shift+F)');
@@ -3329,7 +3658,7 @@ function openCyberLabs(): void {
     body.appendChild(accTitle);
     const accRow = document.createElement('div');
     accRow.className = 'px-row';
-    for (const c of ['#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#60a5fa', '#f87171']) {
+    for (const c of ['#4c8dff', '#8ab4f8', '#4aa287', '#c58af9', '#e0a13c', '#e2736b', '#9aa0a6']) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'px-accent-dot';
@@ -3377,6 +3706,8 @@ function bindV25(): void {
   applyLabs();
   api.onOpenModalKind((kind) => {
     if (kind === 'palette') openCommandPalette();
+    else if (kind === 'tabSearch') openCommandPalette(true);
+    else if (kind === 'tasks') openTaskManager();
     else if (kind === 'dock') void openStealthDock();
     else if (kind === 'labs') openCyberLabs();
   });

@@ -16,6 +16,7 @@ import {
   ThemeMode,
   WorkspacePreset
 } from '../shared/types';
+import { bookmarkIcons } from './bookmarkIcons';
 import { FloatingPopupController, OmniboxSuggestionItem, PopupKind } from './floatingPopup';
 import { GithubVaultService } from './githubVault';
 import { saveWallpaper, WallpaperUpdate } from './wallpaper';
@@ -60,6 +61,7 @@ function buildSnapshot(): AppConfigSnapshot {
     isLocked,
     cols: data.cols,
     rows: data.rows,
+    paneCount: data.paneCount,
     openTabIds: data.openTabIds,
     selectedSlotId: data.selectedSlotId,
     zoomedSlotId: gridManager.getZoomedSlotId(),
@@ -90,6 +92,14 @@ function registerCoreIpcHandlers(): void {
     store.setTheme(theme);
     gridManager.refreshOpenNewTabs();
   });
+
+  ipcMain.handle('motion:captureStage', () => (isLocked ? [] : gridManager.captureStage()));
+  ipcMain.on('motion:beginTabSlide', (_e, from: number, to: number, direction: number) =>
+    gridManager.beginTabSlide(from, to, direction)
+  );
+  ipcMain.on('motion:moveTabSlide', (_e, progress: number) => gridManager.moveTabSlide(progress));
+  ipcMain.on('motion:endTabSlide', () => gridManager.endTabSlide());
+  ipcMain.on('motion:panelShift', (_e, px: number) => gridManager.setPanelShift(px));
 
   ipcMain.handle('ui:setWallpaper', (_e, update: WallpaperUpdate) => {
     saveWallpaper(update);
@@ -180,6 +190,20 @@ function registerCoreIpcHandlers(): void {
       await gridManager.setSessionMode(next);
       mainWindow?.webContents.send('ui:snapshotRefresh');
       floatingPopup.open('menu');
+    } else if (cmd === 'newWindow') {
+      floatingPopup.close();
+      gridManager.openSimpleWindow();
+    } else if (cmd === 'gridCount' && typeof arg === 'number') {
+      const count = Math.max(1, Math.min(MAX_SLOTS, Math.round(arg) || 1));
+      const cols = count <= 3 ? count : count === 4 ? 2 : count <= 6 ? 3 : count <= 8 ? 4 : count === 9 ? 3 : 5;
+      const rows = Math.ceil(count / cols);
+      store.setGridDimensions(cols, rows, count);
+      if (count > 1) gridManager.ensureOpenTabs(count);
+      const st = store.getState();
+      if (!st.openTabIds.includes(st.selectedSlotId)) store.setSelectedSlotId(st.openTabIds[0] || 1);
+      gridManager.setZoomedSlot(null);
+      floatingPopup.close();
+      mainWindow?.webContents.send('ui:snapshotRefresh');
     } else if (cmd === 'grid' && typeof arg === 'string') {
       let cols = 1;
       let rows = 1;
@@ -256,6 +280,13 @@ function registerCoreIpcHandlers(): void {
     return store.addBookmark(title, url);
   });
 
+  ipcMain.handle('bookmarks:icons', () =>
+    bookmarkIcons(store.getState().bookmarks.map((b) => b.url), gridManager.openPageIcons(), store.getNewTabShortcuts().map((x) => x.url))
+  );
+  ipcMain.handle('tasks:list', () => gridManager.listTasks());
+  ipcMain.handle('window:new', () => gridManager.openSimpleWindow());
+  ipcMain.handle('site:lookup', (_e, text: string) => gridManager.lookupSite(text));
+  ipcMain.on('net:preconnect', (_e, url: string) => gridManager.preconnect(url));
   ipcMain.handle('bookmarks:remove', (_e, id: string) => {
     return store.removeBookmark(id);
   });
@@ -703,6 +734,7 @@ export function initCyberApp(win: BrowserWindow, isVaultMode: boolean): void {
   gridManager = new GridManager(win, store);
   gridManager.attachGithubVault(githubVault);
   floatingPopup = new FloatingPopupController(win, store, gridManager);
+  setTimeout(() => floatingPopup.prewarm(), 1500);
   if (isLocked) {
     gridManager.setOverlayActive(true);
   }

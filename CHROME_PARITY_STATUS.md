@@ -1,5 +1,44 @@
 # PRIME X CYBERCORE™ v2.1 — Chrome Parity & Release Status
 
+## New in v2.5.1 — Mac and iPhone motion
+
+- **Pages slide** when switching tabs: the new page glides over the old one, one step per screen refresh (about 8.3 ms at 120 Hz).
+- **Sheets**: the page shrinks back behind dialogs instead of going black.
+- **Side panel** slides in and out together with its live page.
+- **Dock effect**: New Tab icons swell under the pointer.
+- **Menus** open in about 15-25 ms (was about 580 ms); one popup window is kept ready and reused.
+- All of it is off with Reduce Motion (Cyber Labs) or when Windows animation effects are off; the New Tab effects follow the Windows setting only.
+
+**Look**
+- Safari-style window: one toolbar with round window buttons on the left, a taller centred address bar, bookmarks, then full-width tabs.
+- New four-color logo: `build/logo.svg` is the source, `npx electron scripts/generate-icon.js` draws the icons. No logo or name inside the window.
+- Home page: salam, live clock with seconds, day and date, then search and Favorites.
+- Bookmarks show each site's own logo. The Gemini icon is animated and pauses when the window is hidden.
+- New download page.
+
+**Menu**
+- The menu follows Chrome's order with 36px rows. Settings, About and Exit are at the bottom.
+- More tools: search tabs, customize, screenshot, task manager, developer tools, hidden apps and settings, proxy, workspaces.
+- More tools and Multi-tab view open to the left on hover; arrow keys work too.
+- Multi-tab view: pick or type any number from 1 to 15.
+- New window (Ctrl+N) opens a plain window that shares the active tab's login. It has no address bar yet.
+- Task manager shows memory and CPU per tab and can put other tabs to sleep.
+
+**Add sites**
+- "Add" in the bookmarks bar and "Add shortcut" on the home page: type a name or an address. The site is looked up, and its title and logo are filled in and saved on this PC.
+
+**Slow internet**
+- At startup the page being looked at loads first; other tabs wait for it (up to 4 seconds).
+- Connections open when the pointer reaches a bookmark or shortcut, before the click.
+- Up to 1 GB of disk cache; update checks wait one minute after start.
+- A page that failed to load reloads by itself when the internet returns.
+
+**Fixed**
+- Find in page was hidden under the web page and always showed 0/0. It is now a row of its own and counts matches.
+- Short messages (for example "Bookmarked!") were hidden under the page; they now show in the toolbar.
+- The first tab was created twice at startup in the installed version, wasting memory and data.
+- Pages no longer jump 2px each time loading starts and stops.
+
 ## New in v2.5.0 — "Aurora Core"
 
 - **New logo**: aurora squircle (violet → cyan → mint) with white X and glowing core; new app icon + titlebar wordmark.

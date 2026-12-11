@@ -177,7 +177,7 @@ function createMainWindow(): void {
     minHeight: 600,
     title: 'PRIME X CYBERCORE™',
     frame: false,
-    backgroundColor: '#050811',
+    backgroundColor: '#1c1c1e',
     ...(appIcon ? { icon: appIcon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -226,6 +226,8 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('enable-quic');
+// Keep more of each site on disk, so a slow line has less to fetch again
+app.commandLine.appendSwitch('disk-cache-size', String(1024 * 1024 * 1024));
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch(

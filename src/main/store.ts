@@ -31,6 +31,7 @@ export interface PersistedStoreSchema {
   searchEngine: SearchEngineId;
   cols: number;
   rows: number;
+  paneCount?: number;
   openTabIds: number[];
   chromeLayoutMigrated?: boolean;
   newTabMigrated?: boolean;
@@ -142,7 +143,7 @@ export class AppStore {
   private getDefaultData(): PersistedStoreSchema {
     return {
       theme: 'dark',
-      accentColor: '#38bdf8',
+      accentColor: '#4c8dff',
       showBookmarksBar: true,
       showShortcuts: true,
       shortcutsCompact: false,
@@ -234,7 +235,7 @@ export class AppStore {
         newTabShortcuts: Array.isArray(parsed.newTabShortcuts)
           ? parsed.newTabShortcuts
           : defaults.newTabShortcuts,
-        accentColor: typeof parsed.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.accentColor)
+        accentColor: typeof parsed.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(parsed.accentColor) && parsed.accentColor !== '#38bdf8' // old default
           ? parsed.accentColor
           : defaults.accentColor,
         showBookmarksBar: typeof parsed.showBookmarksBar === 'boolean' ? parsed.showBookmarksBar : true,
@@ -367,7 +368,8 @@ export class AppStore {
     return [...this.data.bookmarks];
   }
 
-  public setGridDimensions(cols: number, rows: number): void {
+  public setGridDimensions(cols: number, rows: number, panes = cols * rows): void {
+    this.data.paneCount = panes;
     this.data.cols = cols;
     this.data.rows = rows;
     this.scheduleSave();

@@ -50,136 +50,66 @@ fs.writeFileSync(
   'utf-8'
 );
 
+const logoSvg = fs.readFileSync(path.join(rootDir, 'build', 'logo.svg'), 'utf-8').trim();
+fs.copyFileSync(path.join(rootDir, 'build', 'logo.svg'), path.join(hostDir, 'logo.svg'));
+const installerPath = path.join(updatesDir, setupName);
+const sizeMb = fs.existsSync(installerPath) ? Math.round(fs.statSync(installerPath).size / 1048576) : 0;
+
 const portalHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PRIME X CYBERCORE™ — Official Portal</title>
+  <title>PRIME X CYBERCORE — Browser for Windows</title>
+  <meta name="description" content="A fast browser for Windows with separate logins per tab, Chrome extensions and a private vault." />
+  <link rel="icon" href="./logo.svg" type="image/svg+xml" />
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      background: radial-gradient(circle at 20% 20%, #0f172a, #050811 65%);
-      color: #f1f5f9;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-    }
-    .card {
-      width: 100%;
-      max-width: 560px;
-      background: rgba(10, 16, 31, 0.94);
-      border: 1px solid #1b2844;
-      border-top: 2px solid #22d3ee;
-      border-radius: 16px;
-      padding: 34px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
-    }
-    .top-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 18px;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .badge {
-      font-size: 11px;
-      font-weight: 700;
-      color: #22d3ee;
-      background: rgba(34, 211, 238, 0.12);
-      border: 1px solid rgba(34, 211, 238, 0.3);
-      padding: 4px 10px;
-      border-radius: 999px;
-    }
-    .watermark {
-      font-family: Consolas, monospace;
-      font-size: 10.5px;
-      letter-spacing: 1.4px;
-      color: #22d3ee;
-      opacity: 0.72;
-    }
-    h1 {
-      font-size: 28px;
-      letter-spacing: 1px;
-      margin-bottom: 10px;
-      background: linear-gradient(90deg, #22d3ee, #818cf8);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    p {
-      font-size: 14px;
-      color: #94a3b8;
-      line-height: 1.6;
-      margin-bottom: 22px;
-    }
-    .features {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-      margin-bottom: 24px;
-    }
-    .feat {
-      background: #111a2e;
-      border: 1px solid #1b2844;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 12px;
-      color: #cbd5e1;
-    }
-    .feat strong { color: #22d3ee; display: block; margin-bottom: 3px; }
-    .btn-primary {
-      display: block;
-      width: 100%;
-      text-align: center;
-      text-decoration: none;
-      padding: 14px 18px;
-      border-radius: 10px;
-      font-weight: 700;
-      font-size: 14px;
-      background: linear-gradient(90deg, #0891b2, #4f46e5);
-      color: #ffffff;
-      transition: filter 0.15s ease;
-    }
-    .btn-primary:hover { filter: brightness(1.1); }
-    .meta {
-      margin-top: 18px;
-      font-size: 11.5px;
-      color: #64748b;
-      text-align: center;
-    }
+    :root { --bg: #fff; --ink: #1b1d22; --soft: #5b616e; --line: #e4e6eb; --blue: #1f5bee; --blue-press: #1749c9; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #121317; --ink: #eceef2; --soft: #a0a6b3; --line: #292c34; --blue: #2f6bea; --blue-press: #1f5bee; } }
+    * { box-sizing: border-box; margin: 0; }
+    body { font: 16px/1.6 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+    header { display: flex; align-items: center; gap: 10px; padding: 22px 0; font-weight: 600; font-size: 15px; }
+    header svg { width: 26px; height: 26px; }
+    .hero { padding: 72px 0 80px; text-align: center; }
+    .hero svg { width: 104px; height: 104px; }
+    h1 { font-size: clamp(32px, 6vw, 50px); line-height: 1.12; letter-spacing: -0.02em; font-weight: 650; margin: 30px auto 16px; max-width: 15em; text-wrap: balance; }
+    .hero p { color: var(--soft); font-size: 18px; max-width: 34em; margin: 0 auto 32px; text-wrap: pretty; }
+    .btn { display: inline-block; background: var(--blue); color: #fff; text-decoration: none; font-weight: 600; padding: 13px 28px; border-radius: 10px; }
+    .btn:hover { background: var(--blue-press); }
+    .btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    .meta { color: var(--soft); font-size: 14px; margin-top: 14px; }
+    dl { border-top: 1px solid var(--line); padding: 44px 0 60px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px 56px; }
+    dt { font-weight: 600; margin-bottom: 4px; }
+    dd { margin: 0; color: var(--soft); font-size: 15px; }
+    footer { border-top: 1px solid var(--line); padding: 22px 0 40px; color: var(--soft); font-size: 13.5px; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="top-row">
-      <span class="badge" id="verBadge">RELEASE v${version}</span>
-      <span class="watermark">Prime-X-Cybercore TM</span>
-    </div>
-    <h1>PRIME X CYBERCORE™</h1>
-    <p>
-      Clean Chrome-style 15-tab multi-account Windows browser engineered for simultaneous trading charts, Chrome MV3 extensions, per-tab downloads &amp; proxies, and automatic OTA updates.
-    </p>
-    <div class="features">
-      <div class="feat"><strong>Up to 15 Tabs</strong>Shared or isolated sessions per tab</div>
-      <div class="feat"><strong>Auto-Update Ready</strong>1-click Update &amp; Restart from live host</div>
-      <div class="feat"><strong>Chrome MV3 Extensions</strong>Developer Mode, Load Unpacked &amp; toolbar popups</div>
-      <div class="feat"><strong>Encrypted Core</strong>AES-256-GCM vault &amp; tamper protection</div>
-    </div>
-    <a class="btn-primary" id="installerBtn" href="./updates/${setupName}">
-      Download PRIME X CYBERCORE™ v${version} (.exe)
-    </a>
-    <div class="meta">Windows 10 / 11 (x64) • Built by Prime-X-Cybercore TM</div>
+  <div class="wrap">
+    <header>${logoSvg}<span>PRIME X CYBERCORE</span></header>
+    <main>
+      <section class="hero">
+        ${logoSvg}
+        <h1>Every account open at once, in one browser</h1>
+        <p>Keep up to 15 tabs side by side, each with its own login. Your Chrome extensions come along.</p>
+        <a class="btn" id="installerBtn" href="./updates/${setupName}">Download for Windows</a>
+        <div class="meta"><span id="ver">Version ${version}</span>${sizeMb ? ` · ${sizeMb} MB` : ''} · Windows 10 and 11, 64-bit</div>
+      </section>
+      <dl>
+        <div><dt>Separate logins per tab</dt><dd>Stay signed in to several accounts on the same site, or share one login across all tabs.</dd></div>
+        <div><dt>Chrome extensions</dt><dd>Load Manifest V3 extensions and use them from the toolbar.</dd></div>
+        <div><dt>Private vault and lock</dt><dd>Hide apps and notes in an encrypted vault, and lock the whole window with a PIN.</dd></div>
+        <div><dt>Updates itself</dt><dd>New versions download in the background. Restart when it suits you.</dd></div>
+      </dl>
+    </main>
+    <footer>© 2026 Prime-X-Cybercore</footer>
   </div>
   <script>
     fetch('./updates/version.json', { cache: 'no-store' })
       .then((r) => r.json())
       .then((v) => {
-        document.getElementById('verBadge').textContent = 'RELEASE v' + v.version;
+        document.getElementById('ver').textContent = 'Version ' + v.version;
         document.getElementById('installerBtn').href = v.installerFile;
       })
       .catch(() => {});

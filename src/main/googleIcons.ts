@@ -45,3 +45,21 @@ export function getGoogleAppSvg(id: string, fallbackLetter = 'G', fallbackColor 
   const ch = (fallbackLetter || 'G').charAt(0).toUpperCase();
   return `<svg viewBox="0 0 24 24" width="28" height="28"><circle cx="12" cy="12" r="10" fill="${fallbackColor}"/><text x="12" y="16" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF" font-family="Arial,sans-serif">${ch}</text></svg>`;
 }
+
+/** Sites whose own logo is drawn here, by host name. */
+export const KNOWN_LOGOS: Record<string, string> = {
+  'google.com': 'google',
+  'youtube.com': 'youtube',
+  'mail.google.com': 'gmail',
+  'translate.google.com': 'translate',
+  'drive.google.com': 'drive',
+  'maps.google.com': 'maps',
+  'photos.google.com': 'photos',
+  'calendar.google.com': 'calendar',
+  'meet.google.com': 'meet',
+  'docs.google.com': 'docs',
+  'keep.google.com': 'keep',
+  'news.google.com': 'news',
+  'aistudio.google.com': 'aistudio',
+  'notebooklm.google.com': 'notebooklm'
+};

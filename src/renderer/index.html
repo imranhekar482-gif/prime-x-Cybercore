@@ -12,57 +12,14 @@
 </head>
 <body>
   <div id="app-shell">
-    <!-- Row 1: Chrome-Style Tab Strip + Quick Actions -->
-    <header id="titlebar">
-      <div class="titlebar-left">
-        <div class="brand" title="PRIME X CYBERCORE™">
-          <span class="brand-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 32 32" fill="none">
-              <defs>
-                <linearGradient id="pxTile" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-                  <stop stop-color="#8b5cf6"/>
-                  <stop offset="0.5" stop-color="#22d3ee"/>
-                  <stop offset="1" stop-color="#34d399"/>
-                </linearGradient>
-              </defs>
-              <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5S25.9 30.5 16 30.5 1.5 25.9 1.5 16 6.1 1.5 16 1.5Z" fill="url(#pxTile)"/>
-              <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5" stroke="#fff" stroke-opacity="0.35" stroke-width="0.8"/>
-              <path d="M9.5 9.5 22.5 22.5M22.5 9.5 9.5 22.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-              <circle cx="16" cy="16" r="2.4" fill="#22d3ee" stroke="#fff" stroke-width="1"/>
-            </svg>
-          </span>
-          <span class="brand-wordmark">PRIME<b>X</b></span>
-        </div>
-
-        <div id="chrome-tab-strip" class="chrome-tab-strip no-drag" role="tablist" aria-label="Browser Tabs"></div>
-
-        <button id="new-tab-btn" class="new-tab-btn no-drag" title="New Tab (Ctrl+T)" aria-label="New Tab">
-          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        </button>
-      </div>
-
-      <div class="titlebar-right no-drag">
-        <button id="grid-exit-pill" class="grid-exit-pill hidden" title="Return to Chrome Single-Tab View">
-          <span id="grid-exit-label">Grid 2×2</span>
-          <span>×</span>
-        </button>
-
-        <button id="ask-gemini-btn" class="ask-gemini-btn" title="Open Gemini Side Panel">
-          <svg class="ui-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-          <span>Ask Gemini</span>
-        </button>
-
-        <div class="win-controls">
-          <button id="win-min-btn" class="win-btn" title="Minimize" aria-label="Minimize">&#x2013;</button>
-          <button id="win-max-btn" class="win-btn" title="Maximize / Restore" aria-label="Maximize">&#x25A1;</button>
-          <button id="win-close-btn" class="win-btn win-close" title="Close" aria-label="Close">&#x2715;</button>
-        </div>
-      </div>
-    </header>
-
-    <!-- Row 2: Chrome-Style Omnibox & Navigation Toolbar -->
+    <!-- Row 1: window buttons, navigation, centred address bar, actions -->
     <section id="global-toolbar">
-      <div class="omnibox-group">
+      <div class="bar-left">
+        <div class="win-controls">
+          <button id="win-close-btn" class="win-light light-close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5m0-5l-5 5"/></svg></button>
+          <button id="win-min-btn" class="win-light light-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
+          <button id="win-max-btn" class="win-light light-max" title="Maximize / Restore" aria-label="Maximize"><svg viewBox="0 0 12 12"><path d="M6 3v6M3 6h6"/></svg></button>
+        </div>
         <div class="global-nav-btns">
           <button id="global-back-btn" class="nav-round-btn" title="Back (Active Tab)" aria-label="Back">
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
@@ -77,9 +34,8 @@
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           </button>
         </div>
-
         <span id="selected-slot-pill" class="slot-focus-pill hidden" title="Active tab">Tab #1</span>
-
+      </div>
         <form id="global-url-form" class="global-url-form">
           <button type="button" id="search-engine-badge" class="google-g-badge" title="Search Engine (Click to change)">G</button>
           <input
@@ -93,9 +49,15 @@
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </button>
         </form>
-      </div>
-
       <div class="chrome-actions-group">
+        <button id="grid-exit-pill" class="grid-exit-pill hidden" title="Return to Chrome Single-Tab View">
+          <span id="grid-exit-label">Grid 2×2</span>
+          <span>×</span>
+        </button>
+        <button id="ask-gemini-btn" class="ask-gemini-btn" title="Open Gemini Side Panel">
+          <span class="gemini-mark svg-wrap"></span>
+          <span>Ask Gemini</span>
+        </button>
         <div id="toolbar-extension-actions-host"></div>
         <button id="extensions-btn" class="chrome-icon-btn" title="Manage Extensions (chrome://extensions)" aria-label="Manage Extensions">
           <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
@@ -115,13 +77,22 @@
       </div>
     </section>
 
-    <!-- Chrome-Style Bookmarks Bar & Animated Loading Bar -->
+    <!-- Row 2: bookmarks -->
     <section id="bookmarks-bar" class="bookmarks-bar"></section>
+
+    <!-- Row 3: tabs -->
+    <header id="titlebar">
+        <div id="chrome-tab-strip" class="chrome-tab-strip no-drag" role="tablist" aria-label="Browser Tabs"></div>
+        <button id="new-tab-btn" class="new-tab-btn no-drag" title="New Tab (Ctrl+T)" aria-label="New Tab">
+          <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+    </header>
+
     <div id="chrome-load-bar" class="chrome-load-bar hidden" aria-hidden="true"></div>
 
-    <!-- Floating Find in Page Bar (Ctrl+F) -->
+    <!-- Find in Page: its own row, because web pages are drawn above anything floating here -->
     <div id="find-bar" class="find-bar hidden">
-      <input id="find-input" type="text" placeholder="Find in active tab..." autocomplete="off" spellcheck="false" />
+      <input id="find-input" type="text" placeholder="Find in page" autocomplete="off" spellcheck="false" />
       <span id="find-count" class="find-count">0/0</span>
       <button id="find-prev-btn" class="pane-btn" title="Previous match">↑</button>
       <button id="find-next-btn" class="pane-btn" title="Next match">↓</button>
@@ -146,7 +117,7 @@
       <aside id="gemini-side-panel" class="gemini-side-panel hidden" aria-label="Side Panel">
         <div class="gemini-panel-header">
           <div class="gemini-panel-title">
-            <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            <span class="gemini-mark svg-wrap"></span>
             <span id="side-panel-title-text">Gemini</span>
           </div>
           <div class="gemini-panel-actions">
@@ -161,6 +132,7 @@
   </div>
 
   <!-- Modal / Chrome Menu Backdrop (hides WebContentsViews while open) -->
+  <div id="stage" class="stage" aria-hidden="true"></div>
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div id="modal-dialog" class="modal-dialog" role="dialog" aria-modal="true">
       <div class="modal-header">

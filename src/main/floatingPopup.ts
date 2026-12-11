@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, session, WebContents } from 'electron';
+import { app, BrowserWindow, screen, session, WebContents } from 'electron';
 import * as path from 'path';
 import { getGoogleAppSvg } from './googleIcons';
 import { AppStore } from './store';
@@ -13,6 +13,9 @@ export interface OmniboxSuggestionItem {
   kind: 'search' | 'url' | 'history' | 'bookmark';
 }
 
+const MAX_PANES = 15;
+/** Clear space left of the main menu, where its side menus open. */
+const FLY_WIDTH = 316;
 const POPUP_PARTITION = 'persist:cybercore-popup-ui';
 
 function resolvePopupPalette(theme: string) {
@@ -33,7 +36,7 @@ function resolvePopupPalette(theme: string) {
     midnight: { bg: '#1e2236', surface: '#272c45', hover: '#313757', pillBg: 'rgba(129,140,248,0.2)', pillText: '#c7d2fe' },
     emerald: { bg: '#172822', surface: '#1e342c', hover: '#274339', pillBg: 'rgba(16,185,129,0.2)', pillText: '#a7f3d0' },
     crimson: { bg: '#2c1b22', surface: '#38222b', hover: '#472c37', pillBg: 'rgba(244,63,94,0.2)', pillText: '#fecdd3' },
-    dark: { bg: '#17181d', surface: '#20222a', hover: '#2c2f3a', pillBg: 'rgba(125,211,252,0.14)', pillText: '#bae6fd' }
+    dark: { bg: '#242426', surface: '#2f2f31', hover: '#3d3d40', pillBg: 'rgba(76,141,255,0.2)', pillText: '#cfe0ff' }
   };
   const c = map[theme] || map.dark;
   return {
@@ -54,6 +57,8 @@ export class FloatingPopupController {
   private omniboxItems: OmniboxSuggestionItem[] = [];
   private omniboxSelectedIdx = -1;
   private currentKind: PopupKind | null = null;
+  private openRun = 0;
+  private leavingTimer: NodeJS.Timeout | null = null;
   private protocolReady = false;
 
   constructor(parentWin: BrowserWindow, store: AppStore, gridManager: GridManager) {
@@ -172,7 +177,7 @@ export class FloatingPopupController {
 
     const dims =
       kind === 'menu'
-        ? { width: 342, height: 618 }
+        ? { width: 344 + FLY_WIDTH, height: 790 }
         : kind === 'apps'
           ? { width: 344, height: 472 }
           : kind === 'extensions'
@@ -183,6 +188,8 @@ export class FloatingPopupController {
     const display = screen.getDisplayMatching(winBounds);
     const work = display.workArea;
 
+    dims.height = Math.min(dims.height, work.y + work.height - Math.max(work.y, winBounds.y + anchorTopOffset) - 8);
+
     const x = Math.max(
       work.x + 8,
       Math.min(work.x + work.width - dims.width - 8, winBounds.x + winBounds.width - dims.width - anchorRightOffset)
@@ -192,19 +199,40 @@ export class FloatingPopupController {
       Math.min(work.y + work.height - dims.height - 8, winBounds.y + anchorTopOffset)
     );
 
-    if (this.popupWin && !this.popupWin.isDestroyed()) {
-      this.popupWin.setBounds({ x: Math.round(x), y: Math.round(y), width: dims.width, height: dims.height });
-      void this.popupWin.loadURL(`cybercore://popup/${kind}?t=${Date.now()}`);
-      this.popupWin.show();
-      this.popupWin.focus();
-      return;
+    const popup = this.ensurePopupWindow();
+    const bounds = { x: Math.round(x), y: Math.round(y), width: dims.width, height: dims.height };
+    const run = ++this.openRun;
+    // Already on screen (zoom or grid buttons refresh the menu): swap content without replaying the motion
+    const refresh = popup.isVisible() && this.leavingTimer === null;
+    if (this.leavingTimer) {
+      clearTimeout(this.leavingTimer);
+      this.leavingTimer = null;
     }
+    popup.setBounds(bounds);
+    void popup
+      .loadURL(`cybercore://popup/${kind}?t=${Date.now()}`)
+      .then(async () => {
+        if (popup.isDestroyed() || run !== this.openRun || this.currentKind !== kind) return;
+        popup.show();
+        popup.focus();
+        await popup.webContents.executeJavaScript(
+          `document.documentElement.classList.add(${refresh ? "'still'" : "'go'"})`
+        );
+      })
+      .catch(() => undefined);
+  }
 
+  /** Starting a window takes about half a second, so one is kept ready and reused. */
+  public prewarm(): void {
+    if (this.parentWin.isDestroyed() || (this.popupWin && !this.popupWin.isDestroyed())) return;
+    void this.ensurePopupWindow().loadURL('cybercore://popup/menu?warm=1').catch(() => undefined);
+  }
+
+  private ensurePopupWindow(): BrowserWindow {
+    if (this.popupWin && !this.popupWin.isDestroyed()) return this.popupWin;
     const popup = new BrowserWindow({
-      width: dims.width,
-      height: dims.height,
-      x: Math.round(x),
-      y: Math.round(y),
+      width: 342,
+      height: 618,
       parent: this.parentWin,
       frame: false,
       transparent: true,
@@ -243,22 +271,19 @@ export class FloatingPopupController {
       }
     });
 
-    popup.once('ready-to-show', () => {
-      if (!popup.isDestroyed()) {
-        popup.show();
-        popup.focus();
-      }
-    });
-
-    void popup.loadURL(`cybercore://popup/${kind}?t=${Date.now()}`);
+    return popup;
   }
 
   public close(): void {
-    if (this.popupWin && !this.popupWin.isDestroyed()) {
-      this.popupWin.hide();
-      this.popupWin.close();
+    const popup = this.popupWin;
+    this.openRun++;
+    if (popup && !popup.isDestroyed() && popup.isVisible() && this.leavingTimer === null) {
+      void popup.webContents.executeJavaScript("document.documentElement.classList.add('leaving')").catch(() => undefined);
+      this.leavingTimer = setTimeout(() => {
+        this.leavingTimer = null;
+        if (!popup.isDestroyed()) popup.hide();
+      }, 130);
     }
-    this.popupWin = null;
     this.currentKind = null;
     this.closeOmnibox();
   }
@@ -279,6 +304,13 @@ export class FloatingPopupController {
     from { transform: scale(0.84); }
     to { transform: none; }
   }
+  /* Waits invisibly until the window is on screen, then plays */
+  .shell { opacity: 0; animation-play-state: paused !important; }
+  .go .shell { opacity: 1; animation-play-state: running !important; }
+  .still .shell { opacity: 1; animation: none !important; }
+  .leaving { pointer-events: none; }
+  .leaving .shell { animation: popOut 0.12s ease-in forwards !important; animation-play-state: running !important; }
+  @keyframes popOut { to { opacity: 0; transform: scale(0.94); } }
   @keyframes popFade { from { opacity: 0; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .shell { animation: none !important; } }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -301,12 +333,47 @@ export class FloatingPopupController {
   .scroll-body { flex: 1; overflow-y: auto; padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; }
   .scroll-body::-webkit-scrollbar { width: 5px; }
   .scroll-body::-webkit-scrollbar-thumb { background: ${pal.border}; border-radius: 99px; }
-  .brand-banner {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 6px 11px; border-radius: 9px;
-    background: ${pal.pillBg}; color: ${pal.pillText};
-    font-size: 11.5px; font-weight: 600;
+  /* Main menu, Chrome's order and size */
+  .shell:has(.m-page) { width: 334px; margin-left: auto; height: auto; max-height: calc(100% - 10px); }
+  .m-page { overflow-y: auto; padding: 6px 0; }
+  .fly {
+    position: fixed; right: 336px; width: 312px; max-height: calc(100% - 10px); display: none;
+    background: ${pal.bg}; border: 1px solid ${pal.border}; border-radius: 14px; box-shadow: 0 10px 24px rgba(0,0,0,0.4);
+    transform-origin: right 20px;
   }
+  .fly.on { display: block; animation: flyIn 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+  .leaving .fly { display: none; }
+  @keyframes flyIn { from { transform: translateX(10px) scale(0.97); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .fly.on { animation: none; } }
+  .m-row.open { background: ${pal.hover}; }
+  .m-page::-webkit-scrollbar { width: 8px; }
+  .m-page::-webkit-scrollbar-thumb { background: ${pal.border}; border-radius: 99px; }
+  .m-row {
+    width: 100%; height: 36px; padding: 0 16px; border: 0; background: none; color: ${pal.text};
+    display: flex; align-items: center; gap: 14px; font: 400 13.5px 'Segoe UI Variable Text', 'Segoe UI', sans-serif; text-align: left; cursor: default;
+  }
+  button.m-row:hover, button.m-row:focus-visible { background: ${pal.hover}; outline: none; }
+  .m-row svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: ${pal.muted}; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .m-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-row > small { font-size: 12px; color: ${pal.muted}; }
+  .m-row > svg.go { width: 14px; height: 14px; }
+  .m-sep { height: 1px; background: ${pal.border}; margin: 6px 0; }
+  .m-user { margin: 2px 8px; width: calc(100% - 16px); height: 46px; padding: 0 10px; border-radius: 10px; background: ${pal.surface}; }
+  .m-user i { width: 28px; height: 28px; border-radius: 50%; background: #2f6bea; color: #fff; font: 600 13px 'Segoe UI'; display: grid; place-items: center; }
+  .m-zoom { height: 40px; }
+  .m-zoom button { width: 34px; height: 30px; border: 0; border-radius: 8px; background: none; color: ${pal.text}; font-size: 17px; display: grid; place-items: center; }
+  .m-zoom button:hover { background: ${pal.hover}; }
+  .m-zoom b { min-width: 46px; text-align: center; font-weight: 400; font-size: 13px; }
+  .m-zoom button svg { width: 16px; height: 16px; stroke: ${pal.text}; }
+  .m-zoom .full { margin-left: 4px; border-left: 1px solid ${pal.border}; border-radius: 0 8px 8px 0; width: 42px; }
+  .m-note { padding: 6px 16px 10px; font-size: 12.5px; line-height: 1.45; color: ${pal.muted}; }
+  .m-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 2px 16px 12px; }
+  .m-nums button { height: 42px; border: 0; border-radius: 10px; background: ${pal.surface}; color: ${pal.text}; font: 500 15px 'Segoe UI'; }
+  .m-nums button:hover { background: ${pal.hover}; }
+  .m-nums button.now { background: #2f6bea; color: #fff; }
+  .m-own { display: flex; gap: 8px; padding: 4px 16px 10px; }
+  .m-own input { flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid ${pal.border}; background: ${pal.surface}; color: ${pal.text}; padding: 0 12px; font: 500 14px 'Segoe UI'; outline-color: #4c8dff; }
+  .m-own button { height: 38px; padding: 0 18px; border: 0; border-radius: 10px; background: #2f6bea; color: #fff; font: 600 13.5px 'Segoe UI'; }
   .quick-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .q-tile {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -380,7 +447,7 @@ export class FloatingPopupController {
   .acct-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; text-align: center; }
   .acct-av {
     width: 58px; height: 58px; border-radius: 50%;
-    background: linear-gradient(135deg, #8b5cf6, #22d3ee 55%, #34d399); color: #0b0c10;
+    background: #2f6bea; color: #fff;
     font-size: 24px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   }
   .acct-manage {
@@ -514,115 +581,153 @@ export class FloatingPopupController {
     }
 
     // Default: Chrome-exact 3-Dot Menu
-    const gridPresets = [
-      { c: 1, r: 1, label: '1' },
-      { c: 2, r: 1, label: '2' },
-      { c: 3, r: 1, label: '3' },
-      { c: 2, r: 2, label: '4' },
-      { c: 5, r: 1, label: '5' },
-      { c: 4, r: 2, label: '8' },
-      { c: 5, r: 2, label: '10' },
-      { c: 5, r: 3, label: '15' }
-    ];
-    const gridPillsHtml = gridPresets
-      .map(
-        (g) =>
-          `<button class="grid-pill ${data.cols === g.c && data.rows === g.r ? 'active' : ''}" onclick="act('grid', '${g.c}x${g.r}')">${g.label}</button>`
-      )
-      .join('');
+    const icons: Record<string, string> = {
+      tab: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 9v6M9 12h6"/>',
+      window: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>',
+      incognito: '<path d="M3 11h18M6.5 11 8 5.5h8l1.5 5.5"/><circle cx="7.5" cy="16.5" r="2.8"/><circle cx="16.5" cy="16.5" r="2.8"/><path d="M10.3 16a2 2 0 0 1 3.4 0"/>',
+      key: '<circle cx="8" cy="15" r="4.5"/><path d="m11.3 11.7 8.2-8.2M16 7l3 3"/>',
+      history: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 4v4.4h4.4M12 7.5V12l3 2"/>',
+      download: '<path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/>',
+      star: '<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.700l5.9-.8Z"/>',
+      grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+      puzzle: '<path d="M9 5a2 2 0 1 1 4 0v1.500h4A1.5 1.5 0 0 1 18.5 8v3.500H20a2 2 0 1 1 0 4h-1.500V19a1.5 1.5 0 0 1-1.5 1.500h-4V19a2 2 0 1 0-4 0v1.500H5.500A1.5 1.5 0 0 1 4 19v-4h1a2 2 0 1 0 0-4H4V8a1.5 1.5 0 0 1 1.5-1.500H9Z"/>',
+      trash: '<path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.5 7 20h10l1-13.500M10 10.500v6M14 10.500v6"/>',
+      zoom: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/>',
+      print: '<path d="M7 8V3.500h10V8M7 17H4V9.500A1.5 1.5 0 0 1 5.5 8h13A1.5 1.5 0 0 1 20 9.500V17h-3M7 14h10v6.500H7z"/>',
+      find: '<path d="M4 6h16M4 12h7M4 18h6"/><circle cx="16" cy="15" r="3.5"/><path d="m21 20-2.5-2.5"/>',
+      translate: '<path d="M3.5 6h10M8.5 3.500V6c0 4-2 7-5 8.500M6 9.500c1 2.5 3.5 4.5 6 5M11.5 20.500l4.5-10 4.5 10M13 17.500h6"/>',
+      spark: '<path d="M12 3c.5 5 4 8.5 9 9-5 .5-8.5 4-9 9-.5-5-4-8.5-9-9 5-.5 8.5-4 9-9Z"/>',
+      tools: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+      brush: '<path d="M4 20c3 0 5-1 5-3.500A2.5 2.5 0 0 0 6.5 14C4.5 14 5 17.5 4 20ZM9.5 14 19 4.500a1.4 1.4 0 0 1 2 2L11.5 16"/>',
+      chart: '<path d="M4 20h16M7 16v-4M12 16V6M17 16v-7"/>',
+      code: '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>',
+      camera: '<path d="M4 8.500A1.5 1.5 0 0 1 5.5 7H8l1.5-2.500h5L16 7h2.500A1.5 1.5 0 0 1 20 8.500v9a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 17.500Z"/><circle cx="12" cy="13" r="3.5"/>',
+      dock: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 16h2M11 16h2M15 16h2"/>',
+      globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.500c5 5 5 12 0 17-5-5-5-12 0-17Z"/>',
+      people: '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.500c0-3.5 2.5-5.5 6-5.500s6 2 6 5.500M16 5.500a3.5 3.5 0 0 1 0 6M18 14.500c2 .8 3 2.5 3 5"/>',
+      command: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m7 10 2.5 2L7 14M12 14h5"/>',
+      flask: '<path d="M9 3.500h6M10 3.500V9l-5 9a1.7 1.7 0 0 0 1.5 2.500h11A1.7 1.7 0 0 0 19 18l-5-9V3.500M7.5 15h9"/>',
+      gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.600l2.2 2.200M16.2 16.200l2.2 2.200M5.6 18.400l2.2-2.200M16.2 7.800l2.2-2.2"/>',
+      info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/>',
+      exit: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>'
+    };
+    const svg = (name: string) => `<svg viewBox="0 0 24 24">${icons[name]}</svg>`;
+    const row = (icon: string, label: string, onclick: string, hint = '') =>
+      `<button class="m-row" onclick="${onclick}">${svg(icon)}<span>${label}</span>${hint ? `<small>${hint}</small>` : ''}</button>`;
+    const into = (icon: string, label: string, page: string) =>
+      `<button class="m-row" data-fly="${page}" aria-haspopup="menu">${svg(icon)}<span>${label}</span><svg class="go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>`;
+    const sep = '<div class="m-sep"></div>';
+    const paneCount = Math.min(data.paneCount ?? MAX_PANES, data.cols * data.rows);
+    const nums = Array.from(
+      { length: MAX_PANES },
+      (_, i) => `<button class="${paneCount === i + 1 ? 'now' : ''}" onclick="act('gridCount', ${i + 1})">${i + 1}</button>`
+    ).join('');
 
     return `${commonHead}
-      <div class="scroll-body">
-        <div class="brand-banner">
-          <span>PRIME X CYBERCORE™ v2.5</span>
-          <span style="font-size:11px;opacity:0.85;">${isIsolated ? 'Isolated' : 'Shared'}</span>
+      <div id="p-main" class="m-page">
+        ${row('tab', 'New tab', "act('newTab')", 'Ctrl+T')}
+        ${row('window', 'New window', "act('newWindow')", 'Ctrl+N')}
+        ${row('incognito', 'New Incognito window', "act('openIncognito')", 'Ctrl+Shift+N')}
+        ${sep}
+        <button class="m-row m-user" title="Switch between one login for all tabs and a separate login per tab" onclick="act('toggleSession')"><i>P</i><span>${isIsolated ? 'Separate login per tab' : 'One login for all tabs'}</span><small>Switch</small></button>
+        ${row('key', 'Passwords and vault', "act('modal', 'vault')", 'Ctrl+Shift+L')}
+        ${row('history', 'History', "act('modal', 'history')", 'Ctrl+H')}
+        ${row('download', 'Downloads', "act('modal', 'downloads')", 'Ctrl+J')}
+        ${row('star', 'Bookmarks and lists', "act('modal', 'bookmarks')")}
+        ${into('grid', 'Multi-tab view', 'grid')}
+        ${row('puzzle', 'Extensions', "act('navigate', 'cybercore://extensions')")}
+        ${row('trash', "Delete this tab's browsing data", "act('clearTabData')")}
+        ${sep}
+        <div class="m-row m-zoom">${svg('zoom')}<span>Zoom</span>
+          <button aria-label="Zoom out" onclick="act('zoom', -0.1)">−</button><b>${zoomPct}%</b><button aria-label="Zoom in" onclick="act('zoom', 0.1)">+</button>
+          <button class="full" aria-label="Full page" title="Full page" onclick="act('fullscreen')"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
-
-        <div class="quick-tiles">
-          <button class="q-tile" onclick="act('newTab')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="9" x2="12" y2="15"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
-            <span>New tab</span>
-          </button>
-          <button class="q-tile" onclick="act('openIncognito')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 10H7l1.5-4.5A1.5 1.5 0 0 1 9.9 4h4.2a1.5 1.5 0 0 1 1.4 1L17 10z"/><line x1="3" y1="11.5" x2="21" y2="11.5"/><circle cx="8" cy="16.5" r="2.5"/><circle cx="16" cy="16.5" r="2.5"/></svg>
-            <span>Incognito</span>
-          </button>
-          <button class="q-tile" onclick="act('navigate', 'cybercore://extensions')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.4 7.85c-.05.32.06.65.29.88l1.57 1.57a2.4 2.4 0 0 1 0 3.4l-1.61 1.61a.98.98 0 0 1-.84.28c-.47-.07-.8-.48-.97-.93a2.5 2.5 0 1 0-3.21 3.22c.44.16.85.5.92.96a.98.98 0 0 1-.27.84l-1.61 1.61a2.4 2.4 0 0 1-3.41 0L8.7 19.72a1.03 1.03 0 0 0-.88-.29c-.49.07-.84.5-1.02.97a2.5 2.5 0 1 1-3.24-3.24c.47-.18.9-.53.97-1.02a1.03 1.03 0 0 0-.29-.88L2.68 13.7a2.4 2.4 0 0 1 0-3.4l1.53-1.53c.24-.24.58-.35.92-.3.51.07.87.52 1.07 1a2.5 2.5 0 1 0 3.26-3.26c-.48-.19-.93-.55-1.01-1.07-.05-.34.06-.68.3-.92l1.53-1.52a2.4 2.4 0 0 1 3.4 0l1.57 1.57c.23.23.56.34.88.29.49-.07.84-.5 1.02-.97a2.5 2.5 0 1 1 3.24 3.24c-.47.18-.9.53-.97 1.02Z"/></svg>
-            <span>Extensions</span>
-          </button>
-        </div>
-
-        <div class="sec-title">Your Browser</div>
-        <div class="group-card">
-          <button class="row-btn" onclick="act('toggleSession')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg></span><span>PRIME USER (${isIsolated ? 'Isolated' : 'Shared'})</span></span>
-            <span class="row-hint">Switch</span>
-          </button>
-          <button class="row-btn" onclick="act('modal', 'vault')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span><span>Secret Vault &amp; Passwords</span></span>
-            <span class="row-hint">Ctrl+Shift+L</span>
-          </button>
-          <button class="row-btn" onclick="act('modal', 'history')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span><span>History</span></span>
-            <span class="row-hint">Ctrl+H</span>
-          </button>
-          <button class="row-btn" onclick="act('modal', 'downloads')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span><span>Downloads</span></span>
-            <span class="row-hint">Ctrl+J</span>
-          </button>
-          <button class="row-btn" onclick="act('modal', 'bookmarks')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span><span>Bookmarks and lists</span></span>
-            <span class="row-hint">Ctrl+Shift+B</span>
-          </button>
-          <div class="grid-row">
-            <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">
-              <span>Multi-Tab Grid (${data.openTabIds.length} open)</span>
-              <span class="row-hint" style="cursor:pointer;color:${pal.accent}" onclick="act('grid', 'auto')">Tile Open Tabs</span>
-            </div>
-            <div class="grid-pills">${gridPillsHtml}</div>
-          </div>
-          <button class="row-btn" onclick="act('navigate', 'cybercore://extensions')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.4 7.85c-.05.32.06.65.29.88l1.57 1.57a2.4 2.4 0 0 1 0 3.4l-1.61 1.61a.98.98 0 0 1-.84.28c-.47-.07-.8-.48-.97-.93a2.5 2.5 0 1 0-3.21 3.22c.44.16.85.5.92.96a.98.98 0 0 1-.27.84l-1.61 1.61a2.4 2.4 0 0 1-3.41 0L8.7 19.72a1.03 1.03 0 0 0-.88-.29c-.49.07-.84.5-1.02.97a2.5 2.5 0 1 1-3.24-3.24c.47-.18.9-.53.97-1.02a1.03 1.03 0 0 0-.29-.88L2.68 13.7a2.4 2.4 0 0 1 0-3.4l1.53-1.53c.24-.24.58-.35.92-.3.51.07.87.52 1.07 1a2.5 2.5 0 1 0 3.26-3.26c-.48-.19-.93-.55-1.01-1.07-.05-.34.06-.68.3-.92l1.53-1.52a2.4 2.4 0 0 1 3.4 0l1.57 1.57c.23.23.56.34.88.29.49-.07.84-.5 1.02-.97a2.5 2.5 0 1 1 3.24 3.24c-.47.18-.9.53-.97 1.02Z"/></svg></span><span>Extensions</span></span>
-            <span class="row-hint">${data.extensions.length} installed</span>
-          </button>
-          <button class="row-btn" onclick="act('clearTabData')">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span><span>Delete browsing data</span></span>
-            <span class="row-hint">Active Tab</span>
-          </button>
-        </div>
-
-        <div class="sec-title">Tools and actions</div>
-        <div class="group-card">
-          <div class="zoom-row">
-            <span class="row-left"><span class="row-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span><span>Zoom</span></span>
-            <div class="zoom-ctrls">
-              <button class="circle-btn" onclick="act('zoom', -0.1)">−</button>
-              <span style="min-width:40px;text-align:center;font-size:12px;">${zoomPct}%</span>
-              <button class="circle-btn" onclick="act('zoom', 0.1)">+</button>
-              <button class="circle-btn" title="Fullscreen" onclick="act('fullscreen')">⛶</button>
-            </div>
-          </div>
-          <div class="sep"></div>
-          <button class="row-btn" onclick="act('modal', 'palette')"><span>Command Palette</span><span class="row-hint">Ctrl+K</span></button>
-          <button class="row-btn" onclick="act('modal', 'dock')"><span>Stealth App Dock</span><span class="row-hint">Ctrl+Shift+A</span></button>
-          <button class="row-btn" onclick="act('print')"><span>Print</span><span class="row-hint">Ctrl+P</span></button>
-          <button class="row-btn" onclick="act('openGemini')"><span>Open Gemini in Side Panel</span><span class="row-hint">✦</span></button>
-          <button class="row-btn" onclick="act('translate')"><span>Translate (বাংলা / Auto)</span></button>
-          <button class="row-btn" onclick="act('find')"><span>Find in page</span><span class="row-hint">Ctrl+F</span></button>
-          <button class="row-btn" onclick="act('openCustomize')"><span>Customize Browser (Themes)</span><span class="row-hint">${data.theme}</span></button>
-          <button class="row-btn" onclick="act('screenshot')"><span>Capture Screenshot (PNG)</span></button>
-          <button class="row-btn" onclick="act('devTools')"><span>Developer Tools</span><span class="row-hint">F12</span></button>
-          <button class="row-btn" onclick="act('modal', 'proxy')"><span>Tab Proxy Settings</span></button>
-          <button class="row-btn" onclick="act('modal', 'workspaces')"><span>Operators &amp; Workspaces</span></button>
-        </div>
+        ${sep}
+        ${row('print', 'Print', "act('print')", 'Ctrl+P')}
+        ${row('translate', 'Translate to Bangla', "act('translate')")}
+        ${row('find', 'Find in page', "act('find')", 'Ctrl+F')}
+        ${into('tools', 'More tools', 'tools')}
+        ${sep}
+        ${row('gear', 'Settings', "act('navigate', 'cybercore://settings')")}
+        ${row('info', 'About PRIME X CYBERCORE', "act('navigate', 'cybercore://about')")}
+        ${row('exit', 'Exit', "act('exit')")}
+      </div>
       </div>
 
-      <div class="footer-bar">
-        <button class="foot-btn" onclick="act('navigate', 'cybercore://settings')">⚙ Settings</button>
-        <button class="foot-btn" onclick="act('navigate', 'cybercore://about')">About v2.5</button>
-        <button class="foot-btn" onclick="act('exit')">Exit</button>
+      <div id="p-tools" class="m-page fly" role="menu" aria-label="More tools">
+        ${row('zoom', 'Search tabs', "act('modal', 'tabSearch')")}
+        ${row('brush', 'Customize browser', "act('openCustomize')")}
+        ${row('spark', 'Gemini side panel', "act('openGemini')")}
+        ${row('camera', 'Save screenshot', "act('screenshot')")}
+        ${sep}
+        ${row('chart', 'Performance and task manager', "act('modal', 'tasks')")}
+        ${row('code', 'Developer tools', "act('devTools')", 'F12')}
+        ${sep}
+        ${row('command', 'Command palette', "act('modal', 'palette')", 'Ctrl+K')}
+        ${row('dock', 'Hidden apps', "act('modal', 'dock')", 'Ctrl+Shift+A')}
+        ${row('flask', 'Hidden settings', "act('modal', 'labs')")}
+        ${row('globe', 'Proxy for this tab', "act('modal', 'proxy')")}
+        ${row('people', 'Workspaces', "act('modal', 'workspaces')")}
       </div>
+
+      <div id="p-grid" class="m-page fly" role="menu" aria-label="Multi-tab view">
+        <div class="m-note">How many tabs to show side by side. 1 goes back to the normal view.</div>
+        <div class="m-nums">${nums}</div>
+        <form class="m-own" onsubmit="event.preventDefault(); act('gridCount', Number(this.n.value))">
+          <input name="n" type="number" min="1" max="${MAX_PANES}" required placeholder="Type a number, 1 to ${MAX_PANES}" aria-label="Number of tabs" /><button>Show</button>
+        </form>
+        ${sep}
+        ${row('grid', `Show all open tabs (${data.openTabIds.length})`, "act('grid', 'auto')")}
+        ${row('tools', 'Choose columns and rows', "act('modal', 'customGrid')")}
+      </div>
+      <script>
+        // Side menus open on hover, like Chrome's. A short delay lets the pointer travel across to them.
+        (() => {
+          let timer = 0;
+          const main = document.getElementById('p-main');
+          const isOpen = () => document.querySelector('.fly.on');
+          const show = (row) => {
+            clearTimeout(timer);
+            const fly = row && document.getElementById('p-' + row.dataset.fly);
+            if (fly && fly.classList.contains('on')) return fly;
+            document.querySelectorAll('.fly.on, .m-row.open').forEach((e) => e.classList.remove('on', 'open'));
+            if (!fly) return null;
+            row.classList.add('open');
+            fly.classList.add('on');
+            const top = row.getBoundingClientRect().top - 7;
+            fly.style.top = Math.max(4, Math.min(top, innerHeight - fly.offsetHeight - 8)) + 'px';
+            return fly;
+          };
+          const later = (row, ms) => { clearTimeout(timer); timer = setTimeout(() => show(row), ms); };
+          main.addEventListener('pointerover', (e) => {
+            const row = e.target.closest('.m-row');
+            if (!row) return;
+            if (row.dataset.fly) later(row, isOpen() ? 140 : 60);
+            else if (isOpen()) later(null, 240);
+          });
+          main.addEventListener('scroll', () => show(null));
+          document.querySelectorAll('.fly').forEach((f) => f.addEventListener('pointerenter', () => clearTimeout(timer)));
+          document.querySelectorAll('[data-fly]').forEach((row) => row.addEventListener('click', () => show(row)));
+          // The space beside the menu is see-through; a click there closes the menu
+          document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.shell, .fly')) act('close'); });
+          document.addEventListener('keydown', (e) => {
+            const at = document.activeElement;
+            const inFly = at.closest && at.closest('.fly');
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              if (at.tagName === 'INPUT') return;
+              if (at.dataset && at.dataset.fly) { const f = show(at); if (f) f.querySelector('button').focus(); }
+              else if (inFly) { const row = document.querySelector('.m-row.open'); show(null); if (row) row.focus(); }
+              e.preventDefault();
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              const list = [...(inFly || main).querySelectorAll('button')];
+              const step = e.key === 'ArrowDown' ? 1 : -1;
+              const n = list.indexOf(at);
+              list[n < 0 ? (step > 0 ? 0 : list.length - 1) : (n + step + list.length) % list.length].focus();
+              e.preventDefault();
+            }
+          });
+        })();
+      </script>
     ${commonScript}`;
   }
 }

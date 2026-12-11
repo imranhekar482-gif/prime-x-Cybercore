@@ -18,13 +18,13 @@
     RMDir /r "$LOCALAPPDATA\Programs\prime-x-shadow"
   ${EndIf}
 
-  ; Force fresh uncached Desktop & Start Menu shortcut icon pointing to cybercore-v2.ico
+  ; Force fresh uncached Desktop & Start Menu shortcut icon pointing to cybercore-v3.ico
   Delete "$DESKTOP\PRIME X CYBERCORE.lnk"
-  CreateShortCut "$DESKTOP\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v2.ico" 0
+  CreateShortCut "$DESKTOP\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v3.ico" 0
   ${If} ${FileExists} "$PROFILE\OneDrive\Desktop\*.*"
     Delete "$PROFILE\OneDrive\Desktop\PRIME X CYBERCORE.lnk"
-    CreateShortCut "$PROFILE\OneDrive\Desktop\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v2.ico" 0
+    CreateShortCut "$PROFILE\OneDrive\Desktop\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v3.ico" 0
   ${EndIf}
   Delete "$SMPROGRAMS\PRIME X CYBERCORE.lnk"
-  CreateShortCut "$SMPROGRAMS\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v2.ico" 0
+  CreateShortCut "$SMPROGRAMS\PRIME X CYBERCORE.lnk" "$INSTDIR\PRIME X CYBERCORE.exe" "" "$INSTDIR\resources\build\cybercore-v3.ico" 0
 !macroend

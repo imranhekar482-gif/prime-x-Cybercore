@@ -1,22 +1,22 @@
 :root {
-  --bg-app: #0e0f13;
-  --bg-surface: #17181d;
-  --bg-elevated: #20222a;
-  --bg-input: #0b0c10;
-  --bg-pane-header: #15161b;
-  --bg-pane-viewport: #0b0c0f;
-  --border-color: #262832;
-  --border-strong: #363947;
-  --text-primary: #f2f3f7;
-  --text-secondary: #a9adbd;
-  --text-muted: #757a8c;
-  --accent: #7dd3fc;
-  --accent-strong: #3b82f6;
-  --accent-soft: rgba(125, 211, 252, 0.13);
+  --bg-app: #1c1c1e;
+  --bg-surface: #2a2a2c;
+  --bg-elevated: #3a3a3c;
+  --bg-input: #1c1c1e;
+  --bg-pane-header: #242426;
+  --bg-pane-viewport: #1c1c1e;
+  --border-color: #3a3a3c;
+  --border-strong: #545458;
+  --text-primary: #f2f2f7;
+  --text-secondary: #b4b4ba;
+  --text-muted: #98989f;
+  --accent: #4c8dff;
+  --accent-strong: #2f6bea;
+  --accent-soft: rgba(76, 141, 255, 0.18);
   --success: #3fb950;
   --warning: #fbbc04;
-  --danger: #f87171;
-  --shadow-modal: 0 22px 60px rgba(0, 0, 0, 0.6);
+  --danger: #ff6961;
+  --shadow-modal: 0 22px 60px rgba(0, 0, 0, 0.5);
 }
 
 html[data-theme='light'] {
@@ -1671,32 +1671,14 @@ html[data-theme='light'] .chrome-tab:hover {
 }
 
 /* ==========================================================================
-   PRIME X CYBERCORE™ v2.5.0 — Aurora Core
+   PRIME X CYBERCORE™ v2.5.0
    ========================================================================== */
 :root {
-  --px-aurora: linear-gradient(120deg, #a78bfa 0%, #22d3ee 50%, #34d399 100%);
+  
   --px-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --px-wallpaper: none;
   --px-wallpaper-dim: 0.55;
   --px-wallpaper-blur: 0px;
-}
-
-.brand-wordmark {
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-  background: var(--px-aurora);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.brand-wordmark b { font-weight: 900; }
-.brand-icon svg { filter: drop-shadow(0 0 4px rgba(34, 211, 238, 0.45)); }
-.brand-orbit { transform-origin: 16px 16px; }
-html:not(.px-reduce-motion) .brand:hover .brand-icon svg { animation: pxPulse 1.6s var(--px-ease) infinite; }
-@keyframes pxPulse {
-  0%, 100% { filter: drop-shadow(0 0 3px rgba(34, 211, 238, 0.4)); }
-  50% { filter: drop-shadow(0 0 8px rgba(167, 139, 250, 0.85)); }
 }
 
 /* Ultra-smooth render profile: promote shell layers to GPU, contain layout */
@@ -1738,7 +1720,7 @@ html.px-has-wallpaper .bookmarks-bar {
   background: color-mix(in srgb, var(--bg-surface) 62%, transparent);
 }
 
-/* Aurora Glass (macOS-like vibrancy) */
+/* Translucent surfaces */
 html.px-glass.px-has-wallpaper #global-toolbar,
 html.px-glass.px-has-wallpaper .bookmarks-bar {
   background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
@@ -1746,10 +1728,9 @@ html.px-glass.px-has-wallpaper .bookmarks-bar {
 html.px-glass .modal-dialog {
   background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
   backdrop-filter: saturate(1.7) blur(26px);
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-strong));
+  border-color: var(--border-strong);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-html.px-glass .chrome-load-bar { background: var(--px-aurora); }
 
 /* Compact density */
 html.px-compact #titlebar { height: 32px; padding-top: 3px; }
@@ -1757,8 +1738,7 @@ html.px-compact #global-toolbar { height: 34px; }
 
 /* Focus mode */
 html.px-focus .bookmarks-bar,
-html.px-focus #ask-gemini-btn,
-html.px-focus .brand-wordmark { display: none !important; }
+html.px-focus #ask-gemini-btn { display: none !important; }
 
 /* Command palette */
 .px-palette { display: flex; flex-direction: column; gap: 8px; }
@@ -1823,14 +1803,10 @@ html.px-focus .brand-wordmark { display: none !important; }
 
 
 /* ==========================================================================
-   v2.5.0 "Aurora Core" look — floating pill tabs, Safari-style omnibox
+   v2.5.0 look — floating pill tabs, Safari-style omnibox
    ========================================================================== */
 body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 #titlebar { padding: 6px 0 0 10px; }
-#titlebar::after {
-  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-  background: var(--px-aurora); opacity: 0.55; pointer-events: none;
-}
 #app-shell { position: relative; }
 
 .chrome-tab-strip { align-items: center; gap: 4px; }
@@ -1845,15 +1821,10 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
 .chrome-tab.active {
   background: var(--bg-elevated);
   color: var(--text-primary);
-  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px var(--border-color);
 }
 html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.06); }
-.chrome-tab.active::before {
-  content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px;
-  background: var(--px-aurora);
-}
 .new-tab-btn { transition: background 0.18s var(--px-ease), transform 0.18s var(--px-ease); }
-.new-tab-btn:hover { transform: rotate(90deg); }
 
 #global-toolbar { height: 44px; padding: 0 12px; border-bottom-color: transparent; box-shadow: 0 1px 0 var(--border-color); }
 .global-url-form {
@@ -1867,7 +1838,7 @@ html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0
 .global-url-form:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .global-url-form:focus-within {
   background: var(--bg-elevated);
-  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft), 0 6px 20px rgba(0,0,0,0.3);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 #global-url-input { font-size: 13px; letter-spacing: 0.1px; }
 .nav-round-btn, .chrome-dots-btn { width: 30px; }
@@ -1876,9 +1847,9 @@ html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0
   transition: background 0.15s var(--px-ease), transform 0.12s var(--px-ease);
 }
 .nav-round-btn:active, .chrome-icon-btn:active, .chrome-dots-btn:active, .chrome-tab:active { transform: scale(0.94); }
-.chrome-avatar-btn { background: var(--px-aurora) !important; color: #0b0c10 !important; font-weight: 800; }
+.chrome-avatar-btn { background: #2f6bea !important; color: #fff !important; font-weight: 600; }
 .ask-gemini-btn { border-radius: 9px; }
-.chrome-load-bar { background: var(--px-aurora); height: 2px; }
+.chrome-load-bar { background: transparent; height: 2px; }
 .modal-dialog { border-radius: 16px; }
 .toast-container > * { border-radius: 12px; backdrop-filter: blur(16px); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -1896,7 +1867,6 @@ html.px-compact #global-toolbar { height: 36px; }
 .bookmark-pill { border-color: transparent; background: transparent; border-radius: 8px; }
 .bookmark-pill:hover { background: var(--bg-elevated); }
 html[data-theme='light'] { --shadow-modal: 0 18px 42px rgba(60, 64, 67, 0.24); }
-html[data-theme='light'] .brand-wordmark { background: none; color: var(--text-primary); }
 .px-dock-fav { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 17px; font-weight: 700; }
 .px-dock-card .px-dock-actions .pane-btn { width: auto; padding: 0 8px; }
 .px-row > .pane-btn { width: auto; height: 28px; padding: 0 12px; }
@@ -1913,9 +1883,8 @@ html[data-theme='light'] .chrome-tab.active { background: transparent; box-shado
 .tab-glide {
   position: absolute; inset: 0; z-index: -1; border-radius: 9px; transform-origin: left center; pointer-events: none;
   background: var(--bg-elevated);
-  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px var(--border-color);
 }
-.tab-glide::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--px-aurora); }
 html[data-theme='light'] .tab-glide { box-shadow: 0 1px 4px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.06); }
 
 @keyframes springIn { from { transform: translateY(14px) scale(0.9); } to { transform: none; } }
@@ -1946,3 +1915,132 @@ html[data-theme='light'] .tab-glide { box-shadow: 0 1px 4px rgba(0,0,0,0.12), 0 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
 }
+
+/* Page picture that sinks back behind dialogs, like an iPhone sheet */
+.stage { position: fixed; inset: 0; z-index: 900; pointer-events: none; transform-origin: 50% 55%; transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1); }
+.stage img { position: absolute; display: block; transition: border-radius 0.24s ease-out; }
+.stage.sunk { transform: scale(0.94); transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1); }
+.stage.sunk img { border-radius: 16px; }
+body:has(#lock-screen:not(.hidden)) .stage { display: none; }
+.modal-backdrop { background: rgba(4, 6, 12, 0.5); }
+.gemini-side-panel { will-change: transform; }
+
+/* Quiet, professional finish */
+.ask-gemini-btn { border-color: transparent; background: transparent; font-weight: 500; gap: 7px; }
+.ask-gemini-btn:hover { border-color: transparent; }
+.bookmark-pill { gap: 7px; font-size: 12px; padding: 4px 9px; }
+.bookmark-pill .svg-wrap { width: 15px; height: 15px; }
+.bookmark-logo { width: 15px; height: 15px; object-fit: contain; border-radius: 3px; }
+.bookmark-del { opacity: 0; transition: opacity 0.12s; }
+.bookmark-pill:hover .bookmark-del { opacity: 0.6; }
+.google-g-badge { background: transparent; }
+
+/* Find is a docked row: pages are native layers and cover anything that floats over them */
+.find-bar {
+  position: static; justify-content: flex-end; flex-shrink: 0; height: 40px; padding: 0 12px;
+  border: 0; border-radius: 0; box-shadow: 0 1px 0 var(--border-color); background: var(--bg-surface); animation: none;
+}
+.find-bar input { width: 260px; height: 28px; border-radius: 8px; font-size: 12.5px; }
+
+/* Messages sit in the toolbar row for the same reason */
+.toast-container { top: 14px; right: auto; bottom: auto; left: 50%; transform: translateX(-50%); max-width: min(640px, 70vw); pointer-events: none; }
+.toast { border-color: var(--border-strong); font-size: 12.5px; padding: 7px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
+
+  .gem-live { display: block; flex-shrink: 0; will-change: transform; animation: gemLive 5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  @keyframes gemLive {
+    0% { transform: rotate(0) scale(1); }
+    22% { transform: rotate(90deg) scale(0.72); }
+    44% { transform: rotate(180deg) scale(1.08); }
+    54%, 100% { transform: rotate(180deg) scale(1); }
+  }
+/* The load bar overlaps the row above, so pages do not jump when it comes and goes */
+.chrome-load-bar { margin-top: -2px; z-index: 2; pointer-events: none; }
+
+/* Nobody is looking: let the GPU rest */
+html.px-idle .gem-live { animation-play-state: paused; }
+
+/* ==========================================================================
+   Safari-style window: one toolbar, centred address bar, full-width tabs
+   ========================================================================== */
+#global-toolbar, html.px-compact #global-toolbar {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(180px, 860px) minmax(max-content, 1fr);
+  gap: 14px; height: 62px; padding: 0 12px 0 16px; border: 0; box-shadow: none; -webkit-app-region: drag;
+}
+html.px-compact #global-toolbar { height: 50px; }
+html.px-compact .global-url-form { height: 38px; }
+#global-toolbar :is(button, form, input, #toolbar-extension-actions-host) { -webkit-app-region: no-drag; }
+.bar-left { display: flex; align-items: center; gap: 12px; }
+.chrome-actions-group { justify-self: end; }
+
+.win-controls { gap: 2px; height: auto; margin-right: 6px; }
+.win-light { width: 20px; height: 24px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: default; }
+.win-light svg { width: 13px; height: 13px; border-radius: 50%; fill: none; stroke: transparent; stroke-width: 1.3; stroke-linecap: round; }
+.light-close svg { background: #ff5f57; }
+.light-min svg { background: #febc2e; }
+.light-max svg { background: #28c840; }
+.win-controls:hover .win-light svg { stroke: rgba(0, 0, 0, 0.65); }
+.win-light:active svg { filter: brightness(0.8); }
+
+.global-url-form { height: 44px; border-radius: 12px; padding: 2px 12px; width: 100%; min-width: 0; }
+#global-url-input { font-size: 15px; font-weight: 600; letter-spacing: 0; }
+#global-url-input::placeholder { font-weight: 500; }
+#global-url-input:not(:focus) { text-align: center; }
+
+.bookmarks-bar { justify-content: safe center; box-shadow: none; padding: 0 12px 6px; scrollbar-width: none; gap: 4px; }
+.bookmarks-bar::-webkit-scrollbar { display: none; }
+.bookmark-pill { flex-shrink: 0; }
+.bookmark-add { color: var(--text-secondary); }
+
+#titlebar, html.px-compact #titlebar { height: 36px; padding: 3px 8px; gap: 6px; align-items: center; background: var(--bg-app); -webkit-app-region: drag; }
+#titlebar > * { -webkit-app-region: no-drag; }
+.chrome-tab-strip { flex: 1; min-width: 0; height: 100%; gap: 4px; }
+.chrome-tab { flex: 1 1 0; min-width: 92px; max-width: none; height: 30px; margin: 0; padding: 0 26px; justify-content: center; font-size: 12px; border-radius: 8px; }
+.chrome-tab-title { flex: 0 1 auto; }
+.chrome-tab-close { position: absolute; left: 6px; top: 6px; width: 18px; height: 18px; border-radius: 5px; opacity: 0; }
+.chrome-tab:hover .chrome-tab-close, .chrome-tab-close:focus-visible { opacity: 0.8; }
+.tab-glide { border-radius: 8px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.new-tab-btn { margin: 0; border-radius: 8px; width: 30px; height: 28px; }
+html.px-has-wallpaper #titlebar { background: color-mix(in srgb, var(--bg-app) 62%, transparent); }
+
+.add-site { display: grid; gap: 14px; }
+.add-site label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.add-site input { font-size: 14px; padding: 10px 12px; width: 100%; }
+.add-site-end { justify-content: flex-end; }
+.add-site-end button { height: 34px; padding: 0 22px; font-size: 13px; }
+.site-found { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.site-found b { display: block; font-size: 14px; color: var(--text-primary); }
+.site-pic { width: 40px; height: 40px; border-radius: 10px; padding: 5px; object-fit: contain; background: var(--bg-elevated); flex-shrink: 0; }
+/* Saved logos get a white tile, so dark ones stay visible on a dark bar */
+.bookmark-logo { width: 17px; height: 17px; padding: 1.5px; background: #fff; border-radius: 4px; }
+img.site-pic { background: #fff; }
+
+/* Comfortable sizes: easy to see and hit */
+.bookmarks-bar { padding-bottom: 7px; min-height: 37px; }
+.bookmark-pill { height: 30px; padding: 0 12px; font-size: 13px; gap: 8px; }
+.bookmark-pill .svg-wrap, .bookmark-pill .svg-wrap svg, .bookmark-logo { width: 18px; height: 18px; }
+.bookmark-del { font-size: 14px; margin-left: 0; padding: 0 2px; }
+#titlebar, html.px-compact #titlebar { height: 42px; padding: 4px 8px; }
+.chrome-tab { height: 34px; font-size: 13px; gap: 9px; }
+.chrome-tab-favicon, .chrome-tab .svg-wrap svg { width: 16px; height: 16px; }
+.chrome-tab-close { width: 22px; height: 22px; top: 6px; font-size: 13px; }
+.new-tab-btn { width: 36px; height: 34px; }
+.new-tab-btn svg { width: 17px; height: 17px; }
+.nav-round-btn, .chrome-dots-btn { width: 34px; }
+.nav-round-btn, .chrome-icon-btn, .chrome-dots-btn { height: 34px; }
+.nav-round-btn svg, .chrome-icon-btn svg, .chrome-dots-btn svg { width: 18px; height: 18px; }
+.chrome-avatar-btn { width: 30px; height: 30px; font-size: 13px; }
+.ask-gemini-btn { height: 34px; font-size: 13px; }
+#ext-count-badge:empty { display: none; }
+
+.tasks { display: grid; grid-template-columns: minmax(0, 1fr) 90px 70px 64px; align-items: center; font-size: 13px; max-height: 50vh; overflow-y: auto; }
+.tasks > * { padding: 9px 4px; border-bottom: 1px solid var(--border-color); min-height: 38px; }
+.tasks .th { font-size: 12px; color: var(--text-secondary); }
+.tasks .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tasks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasks button { border: 0; border-bottom: 1px solid var(--border-color); background: none; color: var(--accent); font: inherit; cursor: pointer; text-align: right; }
+.tasks button:hover { text-decoration: underline; }
+
+/* Many tabs open: give the room to the name */
+.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab { padding: 0 8px; gap: 7px; }
+.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab-close { background: var(--bg-elevated); left: 5px; }
+.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab:hover .chrome-tab-close { opacity: 1; }

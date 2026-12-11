@@ -155,10 +155,10 @@ export function setupAutoUpdater(getWindow: () => BrowserWindow | null): void {
     });
   });
 
-  // Check shortly after launch, then periodically
+  // Wait a minute: on a slow line the download must not compete with the pages being opened
   setTimeout(() => {
     autoUpdater.checkForUpdates().catch(() => undefined);
-  }, 1500);
+  }, 60_000);
 
   setInterval(() => {
     autoUpdater.checkForUpdates().catch(() => undefined);
