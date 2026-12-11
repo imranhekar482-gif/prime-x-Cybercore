@@ -15,11 +15,6 @@
     <!-- Row 1: window buttons, navigation, centred address bar, actions -->
     <section id="global-toolbar">
       <div class="bar-left">
-        <div class="win-controls">
-          <button id="win-close-btn" class="win-light light-close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5m0-5l-5 5"/></svg></button>
-          <button id="win-min-btn" class="win-light light-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
-          <button id="win-max-btn" class="win-light light-max" title="Maximize / Restore" aria-label="Maximize"><svg viewBox="0 0 12 12"><path d="M6 3v6M3 6h6"/></svg></button>
-        </div>
         <div class="global-nav-btns">
           <button id="global-back-btn" class="nav-round-btn" title="Back (Active Tab)" aria-label="Back">
             <svg class="ui-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
@@ -74,6 +69,11 @@
           <svg class="ui-svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
           <span id="menu-update-dot" class="menu-update-dot hidden"></span>
         </button>
+        <div class="win-controls">
+          <button id="win-min-btn" class="win-btn" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+          <button id="win-max-btn" class="win-btn" title="Maximize" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect class="one" x=".5" y=".5" width="9" height="9" rx="1"/><path class="two" d="M2.5 2.5V1.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1M1.5 2.5h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"/></svg></button>
+          <button id="win-close-btn" class="win-btn win-close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
+        </div>
       </div>
     </section>
 

@@ -16,6 +16,9 @@
 - Bookmarks show each site's own logo. The Gemini icon is animated and pauses when the window is hidden.
 - New download page.
 
+**Window buttons**
+- Minimize, maximize and close are Windows-style at the top right (2.5.3).
+
 **Menu**
 - The menu follows Chrome's order with 36px rows. Settings, About and Exit are at the bottom.
 - More tools: search tabs, customize, screenshot, task manager, developer tools, hidden apps and settings, proxy, workspaces.

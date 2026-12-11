@@ -29,10 +29,10 @@ let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
 let currentSidePanelMode: SidePanelMode = 'gemini';
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.2' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.3' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.5.2').trim();
+  const clean = (raw || '2.5.3').trim();
   const match = clean.match(/^(\d+\.\d+)\.0$/);
   return match ? match[1] : clean;
 }
@@ -652,6 +652,8 @@ function syncToolbarExtensionActions(): void {
 }
 
 function updateGlobalHeaderUI(): void {
+  document.documentElement.classList.toggle('is-max', Boolean(state.isMaximized));
+  winMaxBtn.title = state.isMaximized ? 'Restore' : 'Maximize';
   const isSingleMode = state.cols === 1 && state.rows === 1;
   extCountBadge.textContent = String(state.extensions.length);
 
