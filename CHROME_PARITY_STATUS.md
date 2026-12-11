@@ -8,6 +8,7 @@
 - **Cyber Labs hidden settings** (`Ctrl+Alt+Shift+L`, `cybercore://labs`, `chrome://flags`): Ultra-Smooth render profile, Aurora Glass (mac-style vibrancy), Reduce Motion, Compact density, Focus Mode (`Ctrl+Shift+F`), custom wallpaper from your own picture (dim/blur), signature accent colors.
 - **Smoothness**: zero-copy GPU uploads, smooth scrolling, native GPU memory buffers, back/forward cache, parallel downloads, D3D11 video decode; GPU-composited UI layers.
 - Shortcuts work even while a web page has focus.
+- **iOS-style spring motion**: tabs open, close and slide, dialogs, menus, New Tab and button presses. Only transform and opacity animate; respects reduced motion.
 - **One design everywhere**: New Tab (clock, greeting, own branding), Settings, Extensions, menus and side panel share the graphite palette.
 - **Wallpaper on New Tab and toolbar**: any JPG/PNG/WebP, downscaled to 2560 px; also reachable from Customize Browser.
 - Hiding a dock app only removes it from the Command Palette. Opened apps still show as tabs and in history; the dock list is not encrypted.

@@ -123,7 +123,8 @@ function showToast(message: string): void {
   el.textContent = message;
   toastContainer.appendChild(el);
   setTimeout(() => {
-    el.remove();
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 200);
   }, 3200);
 }
 
@@ -233,12 +234,90 @@ function formatOmniboxUrl(url?: string): string {
   return clean;
 }
 
+const SPRING = 'linear(0, 0.04817, 0.1608, 0.3015, 0.4461, 0.5804, 0.6966, 0.792, 0.8665, 0.9223, 0.962, 0.9887, 1.005, 1.015, 1.019, 1.02, 1.019, 1.016, 1.013, 1.01, 1.008, 1.006, 1.004, 1.002, 1.001, 1.001, 1, 0.9998, 1)';
+
+function motionOff(): boolean {
+  return (
+    document.documentElement.classList.contains('px-reduce-motion') ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+/**
+ * Tab motion. The strip is rebuilt on every tab update, so running motions are kept here
+ * and resumed at the right time on the fresh elements instead of being cut off.
+ */
+interface TabMotion { start: number; duration: number; frames: Keyframe[] }
+const tabLayout = new Map<string, { left: number; width: number }>();
+const tabMotions = new Map<string, TabMotion>();
+let lastActiveTab: number | null = null;
+
+function playMotion(el: HTMLElement, key: string): void {
+  const m = tabMotions.get(key);
+  if (!m) return;
+  const elapsed = performance.now() - m.start;
+  if (elapsed >= m.duration) {
+    tabMotions.delete(key);
+    return;
+  }
+  el.animate(m.frames, { duration: m.duration, easing: SPRING }).currentTime = elapsed;
+}
+
+function animateTabStrip(els: Map<string, HTMLElement>, glide: HTMLElement | null): void {
+  const next = new Map<string, { left: number; width: number }>();
+  els.forEach((el, key) => next.set(key, { left: el.offsetLeft, width: el.offsetWidth }));
+  if (motionOff()) {
+    tabMotions.clear();
+  } else if (tabLayout.size > 0) {
+    const now = performance.now();
+    next.forEach((box, key) => {
+      const old = tabLayout.get(key);
+      if (!old) {
+        tabMotions.set(key, {
+          start: now,
+          duration: 480,
+          frames: [{ opacity: 0, transform: 'translateX(-18px) scale(0.8)' }, { opacity: 1, transform: 'none' }]
+        });
+      } else if (Math.abs(old.left - box.left) > 1) {
+        tabMotions.set(key, {
+          start: now,
+          duration: 480,
+          frames: [{ transform: `translateX(${old.left - box.left}px)` }, { transform: 'none' }]
+        });
+      }
+    });
+    const active = `tab-${state.selectedSlotId}`;
+    const from = lastActiveTab !== null ? tabLayout.get(`tab-${lastActiveTab}`) : undefined;
+    const to = next.get(active);
+    if (lastActiveTab !== state.selectedSlotId) {
+      tabMotions.delete('glide');
+      if (from && to && to.width > 0 && tabLayout.has(active)) {
+        tabMotions.set('glide', {
+          start: now,
+          duration: 520,
+          frames: [
+            { transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` },
+            { transform: 'none' }
+          ]
+        });
+      }
+    }
+    els.forEach((el, key) => playMotion(el, key));
+    if (glide) playMotion(glide, 'glide');
+  }
+  lastActiveTab = state.selectedSlotId;
+  tabLayout.clear();
+  next.forEach((box, key) => tabLayout.set(key, box));
+}
+
 function renderChromeTabStrip(): void {
   if (!chromeTabStrip || !state) return;
   chromeTabStrip.innerHTML = '';
 
   const isSingleMode = state.cols === 1 && state.rows === 1;
   const tabIds = getVisibleSlotIds();
+  const tabEls = new Map<string, HTMLElement>();
+  let glide: HTMLElement | null = null;
 
   for (const slotId of tabIds) {
     const slot = state.slots[slotId];
@@ -252,6 +331,12 @@ function renderChromeTabStrip(): void {
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-selected', String(isActive));
     tab.title = isNewTab ? 'New Tab' : `${displayTitle} — ${slot?.url || ''}`;
+
+    if (isActive) {
+      glide = document.createElement('span');
+      glide.className = 'tab-glide';
+      tab.appendChild(glide);
+    }
 
     if (slot?.isLoading) {
       const sp = document.createElement('span');
@@ -296,9 +381,11 @@ function renderChromeTabStrip(): void {
     });
 
     chromeTabStrip.appendChild(tab);
+    tabEls.set(`tab-${slotId}`, tab);
   }
 
   newTabBtn.classList.toggle('hidden', !isSingleMode || tabIds.length >= state.maxSlots);
+  animateTabStrip(tabEls, glide);
 }
 
 function createGlobeIconSpan(): HTMLSpanElement {
@@ -814,12 +901,19 @@ async function toggleZoom(slotId: number | null): Promise<void> {
   rebuildGrid();
 }
 
+let modalCloseTimer: number | null = null;
+
 async function openModal(
   title: string,
   renderFn: (container: HTMLDivElement) => void,
   variant: 'modal' | 'dropdown' = 'modal'
 ): Promise<void> {
   modalOpen = true;
+  if (modalCloseTimer !== null) {
+    window.clearTimeout(modalCloseTimer);
+    modalCloseTimer = null;
+  }
+  modalBackdrop.classList.remove('closing');
   await api.setOverlayActive(true);
   modalBackdrop.classList.toggle('dropdown-right', variant === 'dropdown');
   modalDialog.classList.toggle('chrome-dropdown-dialog', variant === 'dropdown');
@@ -832,12 +926,22 @@ async function openModal(
 function closeModal(): void {
   if (!modalOpen) return;
   modalOpen = false;
-  modalBackdrop.classList.add('hidden');
-  modalBackdrop.classList.remove('dropdown-right');
-  modalDialog.classList.remove('chrome-dropdown-dialog');
-  modalBody.innerHTML = '';
-  void api.setOverlayActive(false);
-  scheduleBoundsSync();
+  const finish = () => {
+    modalCloseTimer = null;
+    modalBackdrop.classList.add('hidden');
+    modalBackdrop.classList.remove('dropdown-right', 'closing');
+    modalDialog.classList.remove('chrome-dropdown-dialog');
+    modalBody.innerHTML = '';
+    // Never bring tabs back over the privacy lock screen
+    if (lockScreen.classList.contains('hidden')) void api.setOverlayActive(false);
+    scheduleBoundsSync();
+  };
+  if (motionOff()) {
+    finish();
+    return;
+  }
+  modalBackdrop.classList.add('closing');
+  modalCloseTimer = window.setTimeout(finish, 170);
 }
 
 function openGoogleAppsModal(): void {
@@ -3092,7 +3196,7 @@ function openCyberLabs(): void {
 
     toggle('ultraSmooth', 'Ultra-Smooth Render Profile', 'Keeps browser UI on its own GPU layers');
     toggle('glassUi', 'Aurora Glass UI', 'Translucent toolbar when a wallpaper is set');
-    toggle('reduceMotion', 'Reduce Motion', 'Turn off interface animations');
+    toggle('reduceMotion', 'Reduce Motion', 'Turn off toolbar, tab and dialog animations');
     toggle('compactUi', 'Compact Density', 'Slimmer tab strip & toolbar — more room for pages');
     toggle('focusMode', 'Focus Mode', 'Hide bookmarks bar & extras (Ctrl+Shift+F)');
     toggle('dockRequiresPin', 'PIN-protect Stealth App Dock', 'Ask for vault PIN before revealing hidden apps');

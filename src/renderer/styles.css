@@ -1710,7 +1710,6 @@ html.px-ultra-smooth .gemini-side-panel {
   contain: layout paint style;
 }
 html.px-ultra-smooth .chrome-tab-strip { contain: layout style; }
-html.px-ultra-smooth .modal-dialog { animation-duration: 0.18s; animation-timing-function: var(--px-ease); }
 html.px-ultra-smooth button { transition-timing-function: var(--px-ease); }
 
 html.px-reduce-motion *,
@@ -1902,3 +1901,48 @@ html[data-theme='light'] .brand-wordmark { background: none; color: var(--text-p
 .px-dock-card .px-dock-actions .pane-btn { width: auto; padding: 0 8px; }
 .px-row > .pane-btn { width: auto; height: 28px; padding: 0 12px; }
 input[type='range'], input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }
+
+/* ==========================================================================
+   Motion: iOS-style springs. Only transform and opacity move, so the GPU does it all.
+   ========================================================================== */
+:root { --spring: linear(0, 0.04817, 0.1608, 0.3015, 0.4461, 0.5804, 0.6966, 0.792, 0.8665, 0.9223, 0.962, 0.9887, 1.005, 1.015, 1.019, 1.02, 1.019, 1.016, 1.013, 1.01, 1.008, 1.006, 1.004, 1.002, 1.001, 1.001, 1, 0.9998, 1); }
+.chrome-tab { isolation: isolate; }
+.chrome-tab.active, .chrome-tab.active:hover,
+html[data-theme='light'] .chrome-tab.active { background: transparent; box-shadow: none; }
+.chrome-tab.active::before { content: none; }
+.tab-glide {
+  position: absolute; inset: 0; z-index: -1; border-radius: 9px; transform-origin: left center; pointer-events: none;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 2px 10px rgba(0,0,0,0.35), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.tab-glide::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--px-aurora); }
+html[data-theme='light'] .tab-glide { box-shadow: 0 1px 4px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.06); }
+
+@keyframes springIn { from { transform: translateY(14px) scale(0.9); } to { transform: none; } }
+@keyframes springDrop { from { transform: scale(0.82); } to { transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheetOut { to { opacity: 0; transform: scale(0.94); } }
+@keyframes fadeOut { to { opacity: 0; } }
+.modal-backdrop { animation: fadeIn 0.2s ease-out; }
+.modal-dialog { animation: springIn 0.5s var(--spring), fadeIn 0.16s ease-out; }
+.modal-dialog.chrome-dropdown-dialog { transform-origin: top right; animation: springDrop 0.46s var(--spring), fadeIn 0.12s ease-out; }
+.modal-backdrop.closing { animation: fadeOut 0.18s ease-in forwards; pointer-events: none; }
+.modal-backdrop.closing .modal-dialog { animation: sheetOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards; }
+.find-bar { transform-origin: top right; animation: springDrop 0.42s var(--spring), fadeIn 0.12s ease-out; }
+.toast { animation: springIn 0.5s var(--spring), fadeIn 0.16s ease-out; }
+.toast.leaving { animation: sheetOut 0.2s ease-in forwards; }
+.gemini-panel-header { animation: fadeIn 0.25s ease-out; }
+
+/* Press: quick squeeze, springy release */
+:is(.nav-round-btn, .chrome-icon-btn, .chrome-dots-btn, .chrome-avatar-btn, .new-tab-btn, .ask-gemini-btn, .primary-sm-btn, .bookmark-pill, .px-accent-dot) {
+  transition: background 0.15s ease-out, transform 0.45s var(--spring);
+}
+:is(.nav-round-btn, .chrome-icon-btn, .chrome-dots-btn, .chrome-avatar-btn, .new-tab-btn, .ask-gemini-btn, .primary-sm-btn, .bookmark-pill, .px-accent-dot):active {
+  transform: scale(0.88); transition-duration: 0.1s; transition-timing-function: ease-out;
+}
+.px-switch::after { transition: transform 0.45s var(--spring), width 0.2s ease-out; }
+.px-dock-card { transition: transform 0.45s var(--spring), border-color 0.18s; }
+.px-dock-card:active { transform: scale(0.96); transition-duration: 0.1s; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

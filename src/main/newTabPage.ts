@@ -87,6 +87,7 @@ export function renderNewTabHtml(store: AppStore): string {
     --nt-muted: ${pal.muted};
     --nt-border: ${pal.border};
     --nt-accent: ${escAttr(pal.accent)};
+    --spring: linear(0, 0.04817, 0.1608, 0.3015, 0.4461, 0.5804, 0.6966, 0.792, 0.8665, 0.9223, 0.962, 0.9887, 1.005, 1.015, 1.019, 1.02, 1.019, 1.016, 1.013, 1.01, 1.008, 1.006, 1.004, 1.002, 1.001, 1.001, 1, 0.9998, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -384,6 +385,23 @@ export function renderNewTabHtml(store: AppStore): string {
     --nt-tile-bg: rgba(18,19,24,0.72); --nt-tile-hover: rgba(52,55,66,0.85); --nt-pill-bg: rgba(18,19,24,0.72); --nt-pill-hover: rgba(52,55,66,0.85); }
   body { background: transparent; }
   .clock, .greeting, .brand-title, .shortcut-title, .top-link { text-shadow: 0 1px 6px rgba(0,0,0,0.55); }` : ''}
+  @keyframes rise { from { transform: translateY(22px) scale(0.94); } to { transform: none; } }
+  @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+  .main { animation: none; }
+  .main > *, .shortcut-tile { animation: rise 0.6s var(--spring) backwards, appear 0.22s ease-out backwards; }
+  .main > .shortcuts-grid { animation: none; }
+  .clock { animation-delay: 0.03s; } .greeting { animation-delay: 0.05s; }
+  .search-wrap { animation-delay: 0.07s; } .quick-ai-row { animation-delay: 0.1s; }
+  ${Array.from({ length: 12 }, (_, i) => `.shortcut-tile:nth-child(${i + 1}) { animation-delay: ${(0.12 + i * 0.022).toFixed(3)}s; }`).join(' ')}
+  .shortcut-tile { transition: background 0.15s ease-out, transform 0.45s var(--spring); }
+  .shortcut-tile:hover { transform: none; }
+  .shortcut-tile:active { transform: scale(0.9); transition-duration: 0.1s; }
+  .quick-ai-pill, .ai-mode-btn, .customize-btn { transition: background 0.15s ease-out, transform 0.45s var(--spring); }
+  .quick-ai-pill:hover, .customize-btn:hover { transform: none; }
+  .quick-ai-pill:active, .ai-mode-btn:active, .customize-btn:active { transform: scale(0.94); transition-duration: 0.1s; }
+  .apps-popover, .account-popover { transform-origin: top right; animation: popGrow 0.46s var(--spring), appear 0.12s ease-out; }
+  .dialog-box { animation: rise 0.5s var(--spring), appear 0.16s ease-out; }
+  @keyframes popGrow { from { transform: scale(0.84); } to { transform: none; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>

@@ -276,9 +276,11 @@ export class FloatingPopupController {
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' cybercore:; img-src data: https: cybercore:;" />
 <style>
   @keyframes popSlide {
-    from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from { transform: scale(0.84); }
+    to { transform: none; }
   }
+  @keyframes popFade { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .shell { animation: none !important; } }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%; background: transparent;
@@ -293,7 +295,8 @@ export class FloatingPopupController {
     border-radius: 14px;
     box-shadow: 0 12px 28px rgba(0,0,0,0.45);
     display: flex; flex-direction: column; overflow: hidden;
-    animation: popSlide 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform-origin: top right;
+    animation: popSlide 0.46s linear(0, 0.04817, 0.1608, 0.3015, 0.4461, 0.5804, 0.6966, 0.792, 0.8665, 0.9223, 0.962, 0.9887, 1.005, 1.015, 1.019, 1.02, 1.019, 1.016, 1.013, 1.01, 1.008, 1.006, 1.004, 1.002, 1.001, 1.001, 1, 0.9998, 1), popFade 0.12s ease-out;
   }
   .scroll-body { flex: 1; overflow-y: auto; padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; }
   .scroll-body::-webkit-scrollbar { width: 5px; }
