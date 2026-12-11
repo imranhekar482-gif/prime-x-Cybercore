@@ -90,6 +90,7 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
 }
 
 import type { OpenPageIcon } from './bookmarkIcons';
+import { openMiniWindow } from './miniWindow';
 import { lookupSite, type SiteInfo } from './siteLookup';
 
 export interface TaskRow {
@@ -1315,68 +1316,44 @@ export class GridManager {
     );
     this.attachCyberProtocolToSession(ses);
 
-    const incogWin = new BrowserWindow({
-      width: 1220,
-      height: 820,
-      title: 'PRIME X CYBERCORE — Incognito',
-      backgroundColor: '#202124',
-      webPreferences: {
-        partition: part,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true
-      }
-    });
-
-    const navMenu = Menu.buildFromTemplate([
-      {
-        label: 'Navigation',
-        submenu: [
-          { label: 'Back', accelerator: 'Alt+Left', click: () => incogWin.webContents.navigationHistory.goBack() },
-          { label: 'Forward', accelerator: 'Alt+Right', click: () => incogWin.webContents.navigationHistory.goForward() },
-          { label: 'Reload', accelerator: 'F5', click: () => incogWin.webContents.reload() },
-          { label: 'Incognito Home', click: () => void incogWin.loadURL('cybercore://incognito') }
-        ]
-      }
-    ]);
-    incogWin.setMenu(navMenu);
-    this.auxWindows.add(incogWin);
-
-    incogWin.on('closed', () => {
-      this.auxWindows.delete(incogWin);
+    const win = this.openMini(part, true);
+    win.on('closed', () => {
       void ses.clearStorageData().catch(() => undefined);
       void ses.clearCache().catch(() => undefined);
     });
-
-    void incogWin.loadURL('cybercore://incognito').catch(() => undefined);
   }
 
-  /** A plain extra window that shares the active tab's login. */
+  /** An extra window that shares the active tab's login. */
   public openSimpleWindow(): void {
     const partition = this.getPartitionName(this.store.getState().selectedSlotId || 1);
     this.attachCyberProtocolToSession(session.fromPartition(partition));
-    const extra = new BrowserWindow({
-      width: 1220,
-      height: 820,
-      title: 'New window',
-      backgroundColor: '#1c1c1e',
-      webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true }
+    this.openMini(partition, false);
+  }
+
+  private openMini(partition: string, incognito: boolean): BrowserWindow {
+    const light = this.store.getState().theme === 'light';
+    const win = openMiniWindow({
+      partition,
+      incognito,
+      light,
+      home: incognito ? 'cybercore://incognito' : 'cybercore://newtab',
+      toUrl: (text) => normalizeUrlInput(text, this.store.getState().searchEngine),
+      errorScript: (host, reason) => loadErrorScript(host, reason, light),
+      openWindow: () => this.openSimpleWindow(),
+      openIncognito: () => this.openIncognitoWindow()
     });
-    extra.webContents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown') return;
-      const history = extra.webContents.navigationHistory;
-      const key = input.key.toLowerCase();
-      if (input.alt && key === 'arrowleft') history.goBack();
-      else if (input.alt && key === 'arrowright') history.goForward();
-      else if (key === 'f5' || (input.control && key === 'r')) extra.webContents.reload();
-      else if (input.control && key === 'w') extra.close();
-      else if (input.alt && key === 'home') void extra.loadURL('cybercore://newtab').catch(() => undefined);
-      else return;
-      event.preventDefault();
-    });
-    this.auxWindows.add(extra);
-    extra.on('closed', () => this.auxWindows.delete(extra));
-    void extra.loadURL('cybercore://newtab').catch(() => undefined);
+    this.auxWindows.add(win);
+    win.on('closed', () => this.auxWindows.delete(win));
+    return win;
+  }
+
+  /** The lock screen covers only the main window, so the other windows step aside while it is up. */
+  public setExtraWindowsHidden(hidden: boolean): void {
+    for (const win of this.auxWindows) {
+      if (win.isDestroyed()) continue;
+      if (hidden) win.hide();
+      else win.showInactive();
+    }
   }
 
   /** What each tab costs right now, for the task manager. */

@@ -555,6 +555,7 @@ function registerCoreIpcHandlers(): void {
     if (ok) {
       isLocked = false;
       gridManager.setOverlayActive(false);
+      gridManager.setExtraWindowsHidden(false);
     }
     return { ok };
   });
@@ -562,6 +563,7 @@ function registerCoreIpcHandlers(): void {
   ipcMain.handle('vault:lock', () => {
     isLocked = true;
     gridManager.setOverlayActive(true);
+    gridManager.setExtraWindowsHidden(true);
   });
 
   ipcMain.handle('vault:getNotes', () => secretVault.getNotes());

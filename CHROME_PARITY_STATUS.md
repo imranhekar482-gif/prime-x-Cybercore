@@ -21,7 +21,8 @@
 - More tools: search tabs, customize, screenshot, task manager, developer tools, hidden apps and settings, proxy, workspaces.
 - More tools and Multi-tab view open to the left on hover; arrow keys work too.
 - Multi-tab view: pick or type any number from 1 to 15.
-- New window (Ctrl+N) opens a plain window that shares the active tab's login. It has no address bar yet.
+- New window (Ctrl+N) shares the active tab's login; Incognito (Ctrl+Shift+N) forgets everything when closed. Both have tabs, an address bar and find (2.5.2).
+- Extra windows hide while the browser is locked (2.5.2).
 - Task manager shows memory and CPU per tab and can put other tabs to sleep.
 
 **Add sites**
