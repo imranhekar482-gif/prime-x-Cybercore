@@ -39,6 +39,7 @@ export interface GridApi {
 
   setTheme: (theme: ThemeMode) => Promise<void>;
   setAccentColor: (color: string) => Promise<void>;
+  onForwardKey: (callback: (k: { key: string; ctrl: boolean; shift: boolean; alt: boolean }) => void) => void;
   setWallpaper: (update: { image?: string | null; dim: number; blur: number }) => Promise<void>;
   setShowBookmarksBar: (show: boolean) => Promise<void>;
   setSearchEngine: (engine: SearchEngineId) => Promise<void>;
@@ -151,6 +152,9 @@ const api: GridApi = {
   quitAndInstallUpdate: () => ipcRenderer.invoke('updater:quitAndInstall'),
 
   setTheme: (theme) => ipcRenderer.invoke('ui:setTheme', theme),
+  onForwardKey: (callback) => {
+    ipcRenderer.on('ui:forwardKey', (_e, k) => callback(k));
+  },
   setWallpaper: (update) => ipcRenderer.invoke('ui:setWallpaper', update),
   setAccentColor: (color) => ipcRenderer.invoke('ui:setAccentColor', color),
   setShowBookmarksBar: (show) => ipcRenderer.invoke('ui:setShowBookmarksBar', show),

@@ -310,12 +310,49 @@ function animateTabStrip(els: Map<string, HTMLElement>, glide: HTMLElement | nul
   next.forEach((box, key) => tabLayout.set(key, box));
 }
 
+let lastStripSignature = '';
+let stripRafPending = false;
+
+/** Pages fire several updates per navigation; draw the strip at most once per frame. */
+function scheduleTabStrip(): void {
+  if (stripRafPending) return;
+  stripRafPending = true;
+  requestAnimationFrame(() => {
+    stripRafPending = false;
+    renderChromeTabStrip();
+  });
+}
+
+const closedTabUrls: string[] = [];
+
+async function closeTabAndRemember(slotId: number): Promise<void> {
+  const url = state.slots[slotId]?.url;
+  if (url && /^https?:/i.test(url)) {
+    closedTabUrls.push(url);
+    if (closedTabUrls.length > 20) closedTabUrls.shift();
+  }
+  state = await api.closeTab(slotId);
+  updateGlobalHeaderUI();
+  rebuildGrid();
+  void api.focusSlotView(state.selectedSlotId);
+}
+
 function renderChromeTabStrip(): void {
   if (!chromeTabStrip || !state) return;
-  chromeTabStrip.innerHTML = '';
-
   const isSingleMode = state.cols === 1 && state.rows === 1;
   const tabIds = getVisibleSlotIds();
+  const signature = JSON.stringify([
+    isSingleMode,
+    state.selectedSlotId,
+    tabIds.map((id) => {
+      const s = state.slots[id];
+      return [id, s?.title, s?.url, s?.favicon, Boolean(s?.isLoading)];
+    })
+  ]);
+  if (signature === lastStripSignature) return;
+  lastStripSignature = signature;
+  chromeTabStrip.innerHTML = '';
+
   const tabEls = new Map<string, HTMLElement>();
   let glide: HTMLElement | null = null;
 
@@ -368,9 +405,7 @@ function renderChromeTabStrip(): void {
       closeBtn.textContent = '×';
       closeBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        state = await api.closeTab(slotId);
-        updateGlobalHeaderUI();
-        rebuildGrid();
+        await closeTabAndRemember(slotId);
       });
       tab.appendChild(closeBtn);
     }
@@ -933,7 +968,11 @@ function closeModal(): void {
     modalDialog.classList.remove('chrome-dropdown-dialog');
     modalBody.innerHTML = '';
     // Never bring tabs back over the privacy lock screen
-    if (lockScreen.classList.contains('hidden')) void api.setOverlayActive(false);
+    if (lockScreen.classList.contains('hidden')) {
+      void api.setOverlayActive(false);
+      // Hand the keyboard back to the page unless the user moved on to a toolbar field
+      if (document.activeElement === document.body) void api.focusSlotView(state.selectedSlotId);
+    }
     scheduleBoundsSync();
   };
   if (motionOff()) {
@@ -2588,6 +2627,8 @@ function bindEvents(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    // Nothing behind the privacy lock may be reachable from the keyboard
+    if (!lockScreen.classList.contains('hidden')) return;
     if (handleV25Keys(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
@@ -2619,16 +2660,12 @@ function bindEvents(): void {
     } else if (ctrl && e.shiftKey && key === 'n') {
       e.preventDefault();
       void api.openIncognitoWindow();
-    } else if (ctrl && key === 't' && state.cols === 1 && state.rows === 1) {
+    } else if (ctrl && !e.shiftKey && key === 't' && state.cols === 1 && state.rows === 1) {
       e.preventDefault();
       newTabBtn.click();
     } else if (ctrl && key === 'w' && state.cols === 1 && state.rows === 1) {
       e.preventDefault();
-      void (async () => {
-        state = await api.closeTab(state.selectedSlotId);
-        updateGlobalHeaderUI();
-        rebuildGrid();
-      })();
+      void closeTabAndRemember(state.selectedSlotId);
     } else if (ctrl && key === 'tab' && state.cols === 1 && state.rows === 1) {
       e.preventDefault();
       const ids = getVisibleSlotIds();
@@ -2637,7 +2674,35 @@ function bindEvents(): void {
         const step = e.shiftKey ? -1 : 1;
         const nextIdx = (curIdx + step + ids.length) % ids.length;
         selectSlot(ids[nextIdx]);
+        void api.focusSlotView(ids[nextIdx]);
       }
+    } else if (ctrl && e.shiftKey && key === 't' && state.cols === 1 && state.rows === 1) {
+      e.preventDefault();
+      const url = closedTabUrls.pop();
+      if (url) void openUrlInNewTab(url);
+      else showToast('No recently closed tab');
+    } else if (ctrl && !e.shiftKey && !e.altKey && /^[1-9]$/.test(key)) {
+      e.preventDefault();
+      const ids = getVisibleSlotIds();
+      const target = key === '9' ? ids[ids.length - 1] : ids[Number(key) - 1];
+      if (target) {
+        selectSlot(target);
+        void api.focusSlotView(target);
+      }
+    } else if (ctrl && !e.altKey && /^[-=+0]$/.test(key)) {
+      e.preventDefault();
+      const cur = state.slots[state.selectedSlotId]?.zoomFactor || 1;
+      const next = key === '0' ? 1 : cur + (key === '-' ? -0.1 : 0.1);
+      void api.setSlotZoom(state.selectedSlotId, next).then((z) => showToast(`Zoom ${Math.round(z * 100)}%`));
+    } else if (e.key === 'F5' || (ctrl && !e.altKey && key === 'r')) {
+      e.preventDefault();
+      void api.reloadSlot(state.selectedSlotId);
+    } else if (e.altKey && !ctrl && e.key === 'ArrowLeft') {
+      e.preventDefault();
+      void api.goBack(state.selectedSlotId);
+    } else if (e.altKey && !ctrl && e.key === 'ArrowRight') {
+      e.preventDefault();
+      void api.goForward(state.selectedSlotId);
     } else if (ctrl && key === 'l') {
       e.preventDefault();
       globalUrlInput.focus();
@@ -2672,7 +2737,7 @@ function bindEvents(): void {
   api.onSlotUpdated((slotState) => {
     state.slots[slotState.slotId] = slotState;
     updatePaneDomFromState(slotState.slotId, slotState);
-    renderChromeTabStrip();
+    scheduleTabStrip();
     if (slotState.slotId === state.selectedSlotId) {
       if (document.activeElement !== globalUrlInput) {
         globalUrlInput.value = formatOmniboxUrl(slotState.url);
@@ -3302,6 +3367,13 @@ function interceptV25Url(raw: string): boolean {
 }
 
 function bindV25(): void {
+  api.onForwardKey((k) => {
+    const plainTabKey = k.ctrl && !k.alt && /^(t|w|tab|[0-9=+-])$/i.test(k.key) && !(k.shift && /^t$/i.test(k.key));
+    if (!plainTabKey) window.focus();
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: k.key, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: k.alt, cancelable: true })
+    );
+  });
   applyLabs();
   api.onOpenModalKind((kind) => {
     if (kind === 'palette') openCommandPalette();

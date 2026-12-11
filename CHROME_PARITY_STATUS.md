@@ -12,6 +12,9 @@
 - **One design everywhere**: New Tab (clock, greeting, own branding), Settings, Extensions, menus and side panel share the graphite palette.
 - **Wallpaper on New Tab and toolbar**: any JPG/PNG/WebP, downscaled to 2560 px; also reachable from Customize Browser.
 - Hiding a dock app only removes it from the Command Palette. Opened apps still show as tabs and in history; the dock list is not encrypted.
+- **Shortcuts work inside web pages**: Ctrl+T, W, Tab, L, F, 1-9, +/-/0, Ctrl+Shift+T (reopen), F5, Alt+arrows. Ctrl+W no longer closes the whole window.
+- Crashed tabs reload themselves (up to 3 times a minute); failed pages show a readable error with Try again.
+- Right-click: open link in new tab, copy link, copy/save image. Keyboard shortcuts are blocked while the browser is locked.
 - Dev testing: set `PXCC_DEV_PROFILE` to a folder to run an unpackaged build without touching the real profile.
 - GitHub folder push stays in Secret Vault → GitHub.
 

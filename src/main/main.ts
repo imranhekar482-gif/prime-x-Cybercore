@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { SecurityVaultManager } from './security';
@@ -238,6 +238,8 @@ app.commandLine.appendSwitch('enable-smooth-scrolling');
 app.commandLine.appendSwitch('enable-native-gpu-memory-buffers');
 
 app.whenReady().then(() => {
+  // Electron's default menu binds Ctrl+W to closing the whole window and Ctrl+R to reloading the shell
+  Menu.setApplicationMenu(null);
   security = new SecurityVaultManager();
   registerCyberProtocol();
   registerBootstrapIpc();

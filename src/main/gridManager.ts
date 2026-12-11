@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, MenuItemConstructorOptions, nativeImage, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, MenuItemConstructorOptions, nativeImage, session, WebContentsView } from 'electron';
 import { execFile } from 'child_process';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import * as fs from 'fs';
@@ -87,6 +87,31 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
   if (searchEngine === 'yahoo') return `https://search.yahoo.com/search?p=${q}`;
   if (searchEngine === 'ecosia') return `https://www.ecosia.org/search?q=${q}`;
   return `https://www.google.com/search?q=${q}`;
+}
+
+function loadErrorScript(host: string, code: string, light: boolean): string {
+  const reasons: Record<string, string> = {
+    ERR_INTERNET_DISCONNECTED: 'You are offline. Check your internet connection.',
+    ERR_NAME_NOT_RESOLVED: 'This address could not be found. Check it for typing mistakes.',
+    ERR_CONNECTION_REFUSED: 'The site refused to connect.',
+    ERR_CONNECTION_TIMED_OUT: 'The site took too long to respond.',
+    ERR_TIMED_OUT: 'The site took too long to respond.',
+    ERR_PROXY_CONNECTION_FAILED: 'The proxy for this tab is not responding. Check Tab Proxy Settings.'
+  };
+  const data = JSON.stringify({ host, code, reason: reasons[code] || 'The page could not be loaded.', light });
+  return `(() => {
+    if (location.protocol !== 'chrome-error:') return;
+    const d = ${data};
+    document.title = d.host;
+    const b = document.body;
+    b.replaceChildren();
+    b.style.cssText = 'margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;font-family:Segoe UI,sans-serif;background:' + (d.light ? '#f4f5f8;color:#202124' : '#0e0f13;color:#f2f3f7');
+    const add = (tag, text, css) => { const e = document.createElement(tag); e.textContent = text; e.style.cssText = css; b.append(e); return e; };
+    add('h1', "Can't open " + d.host, 'margin:0;font-size:24px;font-weight:600');
+    add('p', d.reason, 'margin:0;font-size:15px');
+    add('p', d.code, 'margin:0;font-size:12px;opacity:.65');
+    add('button', 'Try again', 'margin-top:12px;padding:10px 20px;border:0;border-radius:11px;font:600 14px Segoe UI;background:#38bdf8;color:#0b0c10;cursor:pointer').onclick = () => location.reload();
+  })()`;
 }
 
 export class GridManager {
@@ -1191,7 +1216,11 @@ export class GridManager {
 
     this.syncGeminiView();
 
-    for (const slot of this.slots.values()) {
+    // Visible tabs first, so the window never shows a gap while switching
+    const ordered = [...this.slots.values()].sort(
+      (a, b) => Number(Boolean(b.bounds?.visible)) - Number(Boolean(a.bounds?.visible))
+    );
+    for (const slot of ordered) {
       const view = slot.view;
       if (!view) continue;
 
@@ -1321,34 +1350,73 @@ export class GridManager {
     const wc = view.webContents;
     bridge.addTab(wc, this.win);
 
-    // v2.5: forward Aurora Core shortcuts to the shell even while the page has focus
+    // Browser shortcuts must work while a page has keyboard focus, so hand them to the shell
     wc.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown') return;
+      if (input.type !== 'keyDown' || this.win.isDestroyed()) return;
       const ctrl = input.control || input.meta;
+      const { shift, alt } = input;
       const k = (input.key || '').toLowerCase();
-      let kind: string | null = null;
-      if (ctrl && input.alt && input.shift && k === 'l') kind = 'labs';
-      else if (ctrl && !input.shift && !input.alt && k === 'k') kind = 'palette';
-      else if (ctrl && input.shift && !input.alt && k === 'p') kind = 'palette';
-      else if (ctrl && input.shift && !input.alt && k === 'a') kind = 'dock';
-      else if (ctrl && input.shift && !input.alt && k === 'f') kind = 'focus';
-      if (!kind || this.win.isDestroyed()) return;
-      event.preventDefault();
-      if (kind === 'focus') this.win.webContents.send('ui:triggerAction', 'focus');
-      else this.win.webContents.send('ui:openModalKind', kind);
+      const forwarded =
+        (ctrl && !shift && !alt && /^([twlfhjdpk0-9=+-]|tab)$/.test(k)) ||
+        (ctrl && shift && !alt && /^([bhlnpaft+]|tab)$/.test(k)) ||
+        (ctrl && shift && alt && k === 'l') ||
+        (!ctrl && alt && k === 'x');
+      if (forwarded) {
+        event.preventDefault();
+        if (!input.isAutoRepeat || k === 'tab') {
+          this.win.webContents.send('ui:forwardKey', { key: input.key, ctrl, shift, alt });
+        }
+      } else if (k === 'f5' || (ctrl && !alt && k === 'r')) {
+        event.preventDefault();
+        if (shift || ctrl && k === 'f5') wc.reloadIgnoringCache();
+        else wc.reload();
+      } else if (alt && !ctrl && !shift && k === 'arrowleft') {
+        event.preventDefault();
+        this.goBack(slotId);
+      } else if (alt && !ctrl && !shift && k === 'arrowright') {
+        event.preventDefault();
+        this.goForward(slotId);
+      }
     });
+
+    // Bring a crashed page back by itself, unless it keeps crashing
+    let crashes: number[] = [];
+    wc.on('render-process-gone', (_event, details) => {
+      if (details.reason === 'clean-exit' || wc.isDestroyed() || slot.view !== view) return;
+      const now = Date.now();
+      crashes = [...crashes.filter((t) => now - t < 60_000), now];
+      slot.state.isLoading = false;
+      if (crashes.length <= 3) {
+        setTimeout(() => {
+          if (!wc.isDestroyed() && slot.view === view) wc.reload();
+        }, 300);
+      }
+      this.emitSlotUpdate(slotId);
+    });
+
     if (slotId === this.store.getState().selectedSlotId) {
       bridge.selectTab(wc);
     }
 
     // Preserve session context for OAuth/2FA/blank popups inside the same partition
-    wc.setWindowOpenHandler(({ url }) => {
+    wc.setWindowOpenHandler(({ url, disposition }) => {
       if (/^https?:\/\//i.test(url)) {
+        const wantsTab = disposition === 'foreground-tab' || disposition === 'background-tab';
+        // With a shared session a "new tab" link is a real tab. Isolated tabs have separate logins,
+        // so there the link opens in a window that keeps this tab's login.
+        if (
+          wantsTab &&
+          this.getSessionMode() === 'shared' &&
+          this.store.getState().openTabIds.length < MAX_SLOTS
+        ) {
+          void this.openLinkInNewTab(url);
+          return { action: 'deny' };
+        }
         return {
           action: 'allow',
           overrideBrowserWindowOptions: {
-            width: 560,
-            height: 700,
+            width: wantsTab ? 1180 : 560,
+            height: wantsTab ? 800 : 700,
             autoHideMenuBar: true,
             title: `Tab #${slotId} Popup`,
             webPreferences: {
@@ -1365,6 +1433,25 @@ export class GridManager {
 
     wc.on('did-create-window', (childWin) => {
       bridge.addTab(childWin.webContents, childWin);
+      const cwc = childWin.webContents;
+      cwc.on('before-input-event', (event, input) => {
+        if (input.type !== 'keyDown') return;
+        const ctrl = input.control || input.meta;
+        const k = (input.key || '').toLowerCase();
+        if (ctrl && !input.shift && k === 'w') {
+          event.preventDefault();
+          childWin.close();
+        } else if (k === 'f5' || (ctrl && k === 'r')) {
+          event.preventDefault();
+          cwc.reload();
+        } else if (input.alt && k === 'arrowleft') {
+          event.preventDefault();
+          cwc.navigationHistory.goBack();
+        } else if (input.alt && k === 'arrowright') {
+          event.preventDefault();
+          cwc.navigationHistory.goForward();
+        }
+      });
     });
 
     wc.on('context-menu', (_event, params) => {
@@ -1375,6 +1462,20 @@ export class GridManager {
         { label: 'Reload', click: () => wc.reload() },
         { type: 'separator' }
       ];
+      if (/^https?:/i.test(params.linkURL)) {
+        template.push(
+          { label: 'Open Link in New Tab', click: () => void this.openLinkInNewTab(params.linkURL) },
+          { label: 'Copy Link Address', click: () => clipboard.writeText(params.linkURL) },
+          { type: 'separator' }
+        );
+      }
+      if (params.mediaType === 'image' && /^https?:|^data:/i.test(params.srcURL)) {
+        template.push(
+          { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
+          { label: 'Save Image', click: () => wc.downloadURL(params.srcURL) },
+          { type: 'separator' }
+        );
+      }
       if (params.isEditable) {
         template.push(
           { role: 'cut' },
@@ -1463,6 +1564,19 @@ export class GridManager {
       if (!isMainFrame || errorCode === -3) return; // -3 is ERR_ABORTED (normal redirect)
       slot.state.isLoading = false;
       slot.state.lastError = `${errorDescription} (${errorCode}) on ${validatedURL}`;
+      let host = validatedURL;
+      try {
+        host = new URL(validatedURL).host || validatedURL;
+      } catch {
+        // Keep the raw address
+      }
+      slot.state.title = host;
+      const st = this.store.getState();
+      const script = loadErrorScript(host, errorDescription, st.theme === 'light');
+      // Chromium leaves a blank page here; draw a readable one once its error document is in place
+      wc.once('did-stop-loading', () => {
+        if (!wc.isDestroyed()) void wc.executeJavaScript(script).catch(() => undefined);
+      });
       this.emitSlotUpdate(slotId);
     });
 
@@ -2391,6 +2505,11 @@ export class GridManager {
       void this.initializeSlotView(nextId);
     }
     return nextId;
+  }
+
+  private async openLinkInNewTab(url: string): Promise<void> {
+    await this.createNewTab(url);
+    if (!this.win.isDestroyed()) this.win.webContents.send('ui:snapshotRefresh');
   }
 
   public closeTab(slotId: number): number {

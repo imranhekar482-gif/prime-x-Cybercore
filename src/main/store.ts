@@ -277,7 +277,7 @@ export class AppStore {
     }
     try {
       const tmpPath = `${this.filePath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf-8');
+      fs.writeFileSync(tmpPath, JSON.stringify(this.data), 'utf-8');
       fs.renameSync(tmpPath, this.filePath);
     } catch (err) {
       console.error('[AppStore] Failed to persist store:', err);
