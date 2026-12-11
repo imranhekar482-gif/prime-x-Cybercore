@@ -93,6 +93,13 @@ import type { OpenPageIcon } from './bookmarkIcons';
 import { openMiniWindow } from './miniWindow';
 import { lookupSite, type SiteInfo } from './siteLookup';
 
+/** Columns and rows that fit this many panes */
+export function gridFor(count: number): { cols: number; rows: number } {
+  const n = Math.max(1, Math.min(MAX_SLOTS, Math.round(count) || 1));
+  const cols = n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n === 9 ? 3 : 5;
+  return { cols, rows: Math.ceil(n / cols) };
+}
+
 export interface TaskRow {
   slotId: number;
   name: string;
@@ -1217,10 +1224,11 @@ export class GridManager {
     }
   }
 
-  private ensureGeminiViewForActiveSession(): WebContentsView | null {
+  private ensureGeminiView(): WebContentsView | null {
     if (this.win.isDestroyed()) return null;
-    const activeSlotId = this.store.getState().selectedSlotId || 1;
-    const targetPartition = this.getPartitionName(activeSlotId);
+    // Always the first tab's login: a live voice chat must survive switching tabs, and one sign-in is enough
+    this.ensureSlotRecord(1);
+    const targetPartition = this.getPartitionName(1);
 
     if (this.geminiView && this.geminiPartition !== targetPartition) {
       this.detachChildViewSafe(this.geminiView);
@@ -1289,7 +1297,7 @@ export class GridManager {
       return;
     }
 
-    const view = this.ensureGeminiViewForActiveSession();
+    const view = this.ensureGeminiView();
     if (!view) return;
     this.attachChildViewSafe(view);
     const clampedY = Math.max(Math.round(gb.y), this.minToolbarY);
@@ -2750,6 +2758,49 @@ export class GridManager {
     }
     this.store.setSlotUrl(slotId, 'cybercore://newtab');
     return nextSelected;
+  }
+
+  /** Closes several tabs at once. Closing every tab leaves one fresh New Tab. */
+  public closeTabs(slotIds: number[]): void {
+    for (const id of slotIds) {
+      if (this.store.getState().openTabIds.includes(id)) this.closeTab(id);
+    }
+    const data = this.store.getState();
+    if (data.cols * data.rows === 1) return;
+    // Keep the multi-tab layout as tight as the tabs that are left
+    const panes = Math.min(data.paneCount ?? data.cols * data.rows, data.cols * data.rows, data.openTabIds.length);
+    const { cols, rows } = gridFor(panes);
+    this.store.setGridDimensions(cols, rows, panes);
+    if (this.zoomedSlotId && !data.openTabIds.includes(this.zoomedSlotId)) this.setZoomedSlot(null);
+  }
+
+  /** Multi-tab view opens blank tabs to fill its panes. They go away again with it. */
+  public dropBlankTabs(): void {
+    const data = this.store.getState();
+    const blank = (id: number): boolean => (this.slots.get(id)?.state.url || '').startsWith('cybercore://newtab');
+    const firstPage = data.openTabIds.find((id) => !blank(id));
+    if (firstPage && blank(data.selectedSlotId)) this.store.setSelectedSlotId(firstPage);
+    this.closeTabs(data.openTabIds.filter((id) => id !== this.store.getState().selectedSlotId && blank(id)));
+  }
+
+  /** Right-click menu of a tab; resolves with what was chosen. */
+  public showTabMenu(slotId: number): Promise<string | null> {
+    return new Promise((resolve) => {
+      let choice: string | null = null;
+      const pick = (value: string) => () => {
+        choice = value;
+      };
+      const open = this.store.getState().openTabIds;
+      Menu.buildFromTemplate([
+        { label: 'New tab', accelerator: 'Ctrl+T', registerAccelerator: false, enabled: open.length < MAX_SLOTS, click: pick('new') },
+        { label: 'Reload', click: pick('reload') },
+        { label: 'Duplicate', enabled: open.length < MAX_SLOTS, click: pick('duplicate') },
+        { type: 'separator' },
+        { label: 'Close this tab', accelerator: 'Ctrl+W', registerAccelerator: false, click: pick('close') },
+        { label: 'Close other tabs', enabled: open.length > 1 && open.includes(slotId), click: pick('others') },
+        { label: 'Close all tabs', click: pick('all') }
+      ]).popup({ window: this.win, callback: () => setImmediate(() => resolve(choice)) });
+    });
   }
 
   public refreshOpenNewTabs(): void {

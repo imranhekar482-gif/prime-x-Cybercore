@@ -16,6 +16,13 @@
 - Bookmarks show each site's own logo. The Gemini icon is animated and pauses when the window is hidden.
 - New download page.
 
+**Tabs (2.5.4)**
+- Tabs are compact and centred, each with a visible close button. Right-click: close this tab, other tabs, or all tabs.
+- The browser starts with one New Tab. Blank tabs opened by Multi-tab view close again when it ends.
+- The Gemini panel keeps one login (the first tab's) and is not reloaded when you switch tabs, so a live voice chat goes on.
+- The sites row is smaller (24px) and gains Facebook, WhatsApp, Drive, TikTok, Maps and Photos.
+- The Add button is gone from the bookmarks bar, and an empty bar takes no room.
+
 **Window buttons**
 - Minimize, maximize and close are Windows-style at the top right (2.5.3).
 

@@ -126,7 +126,7 @@ const obfRenderer = obfuscateFile(rendererTmp, rendererTmp);
 // Verify obfuscated mainCore exports initCyberApp cleanly inside Function()
 const testMod = { exports: {} };
 const mockElectron = {
-  app: { isReady: () => true, on: () => {}, getVersion: () => '2.5.3', getPath: () => '.', commandLine: { appendSwitch: () => {} } },
+  app: { isReady: () => true, on: () => {}, getVersion: () => '2.5.4', getPath: () => '.', commandLine: { appendSwitch: () => {} } },
   BaseWindow: { getAllWindows: () => [] },
   BrowserWindow: { getAllWindows: () => [] },
   dialog: {},

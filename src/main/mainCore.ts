@@ -20,7 +20,7 @@ import { bookmarkIcons } from './bookmarkIcons';
 import { FloatingPopupController, OmniboxSuggestionItem, PopupKind } from './floatingPopup';
 import { GithubVaultService } from './githubVault';
 import { saveWallpaper, WallpaperUpdate } from './wallpaper';
-import { GridManager, MAX_SLOTS, normalizeUrlInput } from './gridManager';
+import { GridManager, MAX_SLOTS, gridFor, normalizeUrlInput } from './gridManager';
 import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
 
@@ -126,9 +126,16 @@ function registerCoreIpcHandlers(): void {
   });
 
   ipcMain.handle('tabs:close', (_e, slotId: number) => {
-    gridManager.closeTab(slotId);
+    gridManager.closeTabs([slotId]);
     return buildSnapshot();
   });
+
+  ipcMain.handle('tabs:closeMany', (_e, slotIds: number[]) => {
+    gridManager.closeTabs(slotIds);
+    return buildSnapshot();
+  });
+
+  ipcMain.handle('tabs:menu', (_e, slotId: number) => gridManager.showTabMenu(slotId));
 
   ipcMain.handle('shortcuts:add', (_e, title: string, url: string, icon?: string) => {
     const res = store.addNewTabShortcut(title, url, icon);
@@ -195,10 +202,10 @@ function registerCoreIpcHandlers(): void {
       gridManager.openSimpleWindow();
     } else if (cmd === 'gridCount' && typeof arg === 'number') {
       const count = Math.max(1, Math.min(MAX_SLOTS, Math.round(arg) || 1));
-      const cols = count <= 3 ? count : count === 4 ? 2 : count <= 6 ? 3 : count <= 8 ? 4 : count === 9 ? 3 : 5;
-      const rows = Math.ceil(count / cols);
+      const { cols, rows } = gridFor(count);
       store.setGridDimensions(cols, rows, count);
       if (count > 1) gridManager.ensureOpenTabs(count);
+      else gridManager.dropBlankTabs();
       const st = store.getState();
       if (!st.openTabIds.includes(st.selectedSlotId)) store.setSelectedSlotId(st.openTabIds[0] || 1);
       gridManager.setZoomedSlot(null);
@@ -220,7 +227,7 @@ function registerCoreIpcHandlers(): void {
         store.setGridDimensions(cols, rows);
         if (cols * rows > 1) {
           gridManager.ensureTabsForMultiGrid(cols, rows);
-        }
+        } else gridManager.dropBlankTabs();
         if (!store.getState().openTabIds.includes(store.getState().selectedSlotId)) {
           store.setSelectedSlotId(store.getState().openTabIds[0] || 1);
         }
@@ -413,13 +420,13 @@ function registerCoreIpcHandlers(): void {
     }
     store.setGridDimensions(safeCols, safeRows);
     const total = safeCols * safeRows;
-    if (store.getState().selectedSlotId > total) {
-      store.setSelectedSlotId(1);
-    }
+    if (total > 1) gridManager.ensureOpenTabs(total);
+    const open = store.getState().openTabIds;
+    const shown = total > 1 ? open.slice(0, total) : open;
+    if (!shown.includes(store.getState().selectedSlotId)) store.setSelectedSlotId(shown[0] || 1);
     const zoomed = gridManager.getZoomedSlotId();
-    if (zoomed !== null && zoomed > total) {
-      gridManager.setZoomedSlot(null);
-    }
+    if (zoomed !== null && !shown.includes(zoomed)) gridManager.setZoomedSlot(null);
+    if (total === 1) gridManager.dropBlankTabs();
     return buildSnapshot();
   });
 

@@ -29,10 +29,10 @@ let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
 let currentSidePanelMode: SidePanelMode = 'gemini';
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.3' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.4' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.5.3').trim();
+  const clean = (raw || '2.5.4').trim();
   const match = clean.match(/^(\d+\.\d+)\.0$/);
   return match ? match[1] : clean;
 }
@@ -324,16 +324,34 @@ function scheduleTabStrip(): void {
 
 const closedTabUrls: string[] = [];
 
-async function closeTabAndRemember(slotId: number): Promise<void> {
-  const url = state.slots[slotId]?.url;
-  if (url && /^https?:/i.test(url)) {
-    closedTabUrls.push(url);
-    if (closedTabUrls.length > 20) closedTabUrls.shift();
+async function closeTabsAndRemember(slotIds: number[]): Promise<void> {
+  for (const id of slotIds) {
+    const url = state.slots[id]?.url;
+    if (url && /^https?:/i.test(url)) closedTabUrls.push(url);
   }
-  state = await api.closeTab(slotId);
+  closedTabUrls.splice(0, Math.max(0, closedTabUrls.length - 20));
+  state = await api.closeTabs(slotIds);
   updateGlobalHeaderUI();
   rebuildGrid();
+  scheduleBoundsSync();
   void api.focusSlotView(state.selectedSlotId);
+}
+
+function closeTabAndRemember(slotId: number): Promise<void> {
+  return closeTabsAndRemember([slotId]);
+}
+
+async function openTabMenu(slotId: number): Promise<void> {
+  const choice = await api.showTabMenu(slotId);
+  if (choice === 'new') newTabBtn.click();
+  else if (choice === 'reload') void api.reloadSlot(slotId);
+  else if (choice === 'duplicate') {
+    state = await api.createTab(state.slots[slotId]?.url);
+    updateGlobalHeaderUI();
+    rebuildGrid();
+  } else if (choice === 'close') await closeTabAndRemember(slotId);
+  else if (choice === 'others') await closeTabsAndRemember(state.openTabIds.filter((id) => id !== slotId));
+  else if (choice === 'all') await closeTabsAndRemember([...state.openTabIds]);
 }
 
 function renderChromeTabStrip(): void {
@@ -396,18 +414,25 @@ function renderChromeTabStrip(): void {
     titleEl.textContent = displayTitle;
     tab.appendChild(titleEl);
 
-    if (isSingleMode) {
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'chrome-tab-close';
-      closeBtn.title = 'Close tab (Ctrl+W)';
-      closeBtn.textContent = '×';
-      closeBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await closeTabAndRemember(slotId);
-      });
-      tab.appendChild(closeBtn);
-    }
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'chrome-tab-close';
+    closeBtn.title = 'Close tab (Ctrl+W)';
+    closeBtn.setAttribute('aria-label', 'Close tab');
+    closeBtn.innerHTML =
+      '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="m1 1 8 8M9 1 1 9"/></svg>';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void closeTabAndRemember(slotId);
+    });
+    tab.appendChild(closeBtn);
+    tab.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      void openTabMenu(slotId);
+    });
+    tab.addEventListener('auxclick', (e) => {
+      if (e.button === 1) void closeTabAndRemember(slotId);
+    });
 
     tab.addEventListener('click', () => {
       if (state.selectedSlotId === slotId) return;
@@ -468,8 +493,18 @@ async function refreshSiteIcons(): Promise<void> {
   renderBookmarksBar();
 }
 
+const SITE_LOGOS: Record<string, string> = {
+  'tiktok.com':
+    '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#000"/><path fill="#25f4ee" transform="translate(-.9 -.6)" d="M15.2 4c.4 2.3 1.7 3.7 4 3.9v2.7c-1.5 0-2.8-.4-3.9-1.2v5.8a5.2 5.2 0 1 1-4.5-5.2v2.8a2.4 2.4 0 1 0 1.7 2.300V4z"/><path fill="#fe2c55" transform="translate(.9 .6)" d="M15.2 4c.4 2.3 1.7 3.7 4 3.9v2.7c-1.5 0-2.8-.4-3.9-1.2v5.8a5.2 5.2 0 1 1-4.5-5.2v2.8a2.4 2.4 0 1 0 1.7 2.300V4z"/><path fill="#fff" d="M15.2 4c.4 2.3 1.7 3.7 4 3.9v2.7c-1.5 0-2.8-.4-3.9-1.2v5.8a5.2 5.2 0 1 1-4.5-5.2v2.8a2.4 2.4 0 1 0 1.7 2.300V4z"/></svg>',
+  'facebook.com':
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#1877f2"/><path fill="#fff" d="M13.4 23v-8.100h2.800l.5-3.300h-3.300V9.500c0-.9.5-1.800 1.900-1.800h1.500V4.900s-1.400-.2-2.700-.2c-2.700 0-4.4 1.6-4.4 4.600v2.300H6.700v3.300h3V23z"/></svg>',
+  'web.whatsapp.com':
+    '<svg viewBox="0 0 24 24"><path fill="#25d366" d="M12 1a11 11 0 0 0-9.500 16.500L1 23l5.700-1.500A11 11 0 1 0 12 1"/><path fill="#fff" d="M8.600 6.700c-.3-.6-.5-.6-.8-.6h-.6c-.3 0-.7.1-1 .5-.4.4-1.300 1.200-1.300 3s1.300 3.500 1.500 3.700c.2.3 2.600 4.100 6.300 5.600 3.100 1.200 3.800 1 4.400.9.700-.1 2.200-.9 2.500-1.800.3-.9.3-1.600.2-1.800-.1-.2-.3-.3-.7-.4l-2.500-1.200c-.4-.1-.6-.2-.9.2l-1.200 1.400c-.2.3-.4.3-.8.1-.4-.2-1.500-.6-2.900-1.800-1.100-1-1.800-2.100-2-2.500-.2-.4 0-.6.2-.8l.6-.7.3-.6c.1-.2.1-.5 0-.7z" transform="translate(1.7 1.600) scale(.85)"/></svg>'
+};
+
 function bookmarkLogo(url: string): string {
   const host = siteHost(url);
+  if (SITE_LOGOS[host]) return SITE_LOGOS[host];
   if (host === 'gemini.google.com') return geminiSpark(15);
   if (siteIcons[host]) return `<img class="bookmark-logo" alt="" src="${escapeHtml(siteIcons[host]).replace(/"/g, '&quot;')}" />`;
   if (KNOWN_LOGOS[host]) return getGoogleAppSvg(KNOWN_LOGOS[host]).replace('width="28" height="28"', 'width="15" height="15"');
@@ -478,7 +513,9 @@ function bookmarkLogo(url: string): string {
 
 function renderBookmarksBar(): void {
   if (!state) return;
-  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false);
+  const wasHidden = bookmarksBar.classList.contains('hidden');
+  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false || !state.bookmarks?.length);
+  if (wasHidden !== bookmarksBar.classList.contains('hidden')) scheduleBoundsSync();
   bookmarksBar.innerHTML = '';
 
   for (const bm of state.bookmarks || []) {
@@ -504,107 +541,6 @@ function renderBookmarksBar(): void {
     pill.appendChild(del);
     bookmarksBar.appendChild(pill);
   }
-
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'bookmark-pill bookmark-add';
-  add.title = 'Add a site to this bar';
-  add.innerHTML =
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add</span>';
-  add.addEventListener('click', () => void openAddSite());
-  bookmarksBar.appendChild(add);
-}
-
-function openAddSite(): Promise<void> {
-  return openModal('Add site', (body) => {
-    const form = document.createElement('form');
-    form.className = 'add-site';
-    form.innerHTML = `
-      <label>Name<input class="modal-input" name="title" placeholder="e.g. Facebook" autocomplete="off" spellcheck="false" /></label>
-      <label>Web address<input class="modal-input" name="url" placeholder="Leave empty to find it from the name" autocomplete="off" spellcheck="false" /></label>
-      <div class="site-found" aria-live="polite"></div>
-      <div class="modal-row add-site-end"><button type="submit" class="primary-sm-btn">Save</button></div>`;
-    body.appendChild(form);
-    const title = form.elements.namedItem('title') as HTMLInputElement;
-    const url = form.elements.namedItem('url') as HTMLInputElement;
-    const out = form.querySelector('.site-found') as HTMLDivElement;
-    type Site = Awaited<ReturnType<typeof api.lookupSite>>;
-    let timer = 0;
-    let run = 0;
-    let found: Site = null;
-    let pending: Promise<Site> | null = null;
-
-    const show = (icon: string, head: string, note: string) => {
-      out.replaceChildren();
-      if (!head) return;
-      const pic = document.createElement(icon ? 'img' : 'span');
-      pic.className = 'site-pic';
-      if (icon) (pic as HTMLImageElement).src = icon;
-      const words = document.createElement('div');
-      const b = document.createElement('b');
-      b.textContent = head;
-      words.append(b, note);
-      out.append(pic, words);
-    };
-    const reset = () => {
-      window.clearTimeout(timer);
-      run++;
-      found = null;
-      pending = null;
-    };
-    const find = (): Promise<Site> => {
-      reset();
-      const text = url.value.trim() || title.value.trim();
-      const mine = run;
-      if (text.length < 2) {
-        show('', '', '');
-        return Promise.resolve(null);
-      }
-      show('', 'Looking for the site…', text);
-      const job = api
-        .lookupSite(text)
-        .catch(() => null)
-        .then((info) => {
-          if (mine !== run) return info;
-          found = info;
-          if (info) show(info.icon, info.title, info.url);
-          else show('', 'No site found', url.value.trim() ? 'You can still save this address.' : 'Type the web address.');
-          return info;
-        });
-      pending = job;
-      return job;
-    };
-    for (const input of [title, url]) {
-      input.addEventListener('input', () => {
-        if (input === title && url.value.trim()) return;
-        reset();
-        timer = window.setTimeout(() => void find(), 600);
-      });
-    }
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      // A typed address saves at once; only a bare name has to wait for the lookup
-      let address = url.value.trim();
-      if (!address) {
-        const info = found || (await (pending || find()));
-        if (!info) {
-          url.focus();
-          return;
-        }
-        address = info.url;
-      } else {
-        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(address)) address = `https://${address}`;
-        if (!found) void (pending || find()).then(() => refreshSiteIcons());
-      }
-      const name = title.value.trim() || found?.title || siteHost(address) || address;
-      state.bookmarks = await api.addBookmark(name, address);
-      closeModal();
-      renderBookmarksBar();
-      updateBookmarkStar();
-      void refreshSiteIcons();
-    });
-    window.setTimeout(() => title.focus(), 60);
-  });
 }
 
 function updateBookmarkStar(): void {

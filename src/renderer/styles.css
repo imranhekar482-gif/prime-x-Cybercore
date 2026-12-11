@@ -1968,7 +1968,6 @@ html.px-compact .global-url-form { height: 38px; }
 .bookmarks-bar { justify-content: safe center; box-shadow: none; padding: 0 12px 6px; scrollbar-width: none; gap: 4px; }
 .bookmarks-bar::-webkit-scrollbar { display: none; }
 .bookmark-pill { flex-shrink: 0; }
-.bookmark-add { color: var(--text-secondary); }
 
 #titlebar, html.px-compact #titlebar { height: 36px; padding: 3px 8px; gap: 6px; align-items: center; background: var(--bg-app); -webkit-app-region: drag; }
 #titlebar > * { -webkit-app-region: no-drag; }
@@ -1994,10 +1993,12 @@ html.px-has-wallpaper #titlebar { background: color-mix(in srgb, var(--bg-app) 6
 img.site-pic { background: #fff; }
 
 /* Comfortable sizes: easy to see and hit */
-.bookmarks-bar { padding-bottom: 7px; min-height: 37px; }
-.bookmark-pill { height: 30px; padding: 0 12px; font-size: 13px; gap: 8px; }
-.bookmark-pill .svg-wrap, .bookmark-pill .svg-wrap svg, .bookmark-logo { width: 18px; height: 18px; }
-.bookmark-del { font-size: 14px; margin-left: 0; padding: 0 2px; }
+.bookmarks-bar { padding-bottom: 5px; min-height: 29px; gap: 2px; }
+.bookmark-pill { position: relative; height: 24px; padding: 0 10px; font-size: 12px; gap: 6px; border-radius: 7px; }
+.bookmark-pill .svg-wrap, .bookmark-pill .svg-wrap svg, .bookmark-logo { width: 14px; height: 14px; }
+/* The remove mark floats over the end of the pill, so it leaves no gap between sites */
+.bookmark-del { position: absolute; right: 1px; top: 3px; width: 18px; height: 18px; margin: 0; padding: 0; display: grid; place-items: center; font-size: 13px; border-radius: 5px; background: var(--bg-elevated); pointer-events: none; }
+.bookmark-pill:hover .bookmark-del { opacity: 1; pointer-events: auto; transition-delay: 0.35s; }
 #titlebar, html.px-compact #titlebar { height: 42px; padding: 4px 8px; }
 .chrome-tab { height: 34px; font-size: 13px; gap: 9px; }
 .chrome-tab-favicon, .chrome-tab .svg-wrap svg { width: 16px; height: 16px; }
@@ -2019,7 +2020,13 @@ img.site-pic { background: #fff; }
 .tasks button { border: 0; border-bottom: 1px solid var(--border-color); background: none; color: var(--accent); font: inherit; cursor: pointer; text-align: right; }
 .tasks button:hover { text-decoration: underline; }
 
-/* Many tabs open: give the room to the name */
-.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab { padding: 0 8px; gap: 7px; }
-.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab-close { background: var(--bg-elevated); left: 5px; }
-.chrome-tab-strip:has(.chrome-tab:nth-child(8)) .chrome-tab:hover .chrome-tab-close { opacity: 1; }
+/* Tabs sit together in the middle and take only the room they need */
+#titlebar { justify-content: center; }
+.chrome-tab-strip { flex: 0 1 auto; justify-content: center; }
+.chrome-tab { flex: 0 1 230px; width: 230px; min-width: 64px; padding: 0 32px 0 14px; justify-content: flex-start; }
+.chrome-tab-title { flex: 1 1 auto; text-align: left; }
+.chrome-tab-close { left: auto; right: 6px; display: grid; place-items: center; opacity: 0.55; }
+.chrome-tab-close svg { width: 10px; height: 10px; }
+.chrome-tab.active .chrome-tab-close, .chrome-tab:hover .chrome-tab-close { opacity: 0.9; }
+.chrome-tab-strip:has(.chrome-tab:nth-child(9)) .chrome-tab { padding: 0 28px 0 9px; gap: 7px; }
+.chrome-tab-strip:has(.chrome-tab:nth-child(9)) .chrome-tab-close { right: 3px; }

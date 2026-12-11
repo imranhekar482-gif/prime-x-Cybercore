@@ -35,6 +35,7 @@ export interface PersistedStoreSchema {
   openTabIds: number[];
   chromeLayoutMigrated?: boolean;
   newTabMigrated?: boolean;
+  bookmarksAdded?: boolean;
   selectedSlotId: number;
   addressMode: AddressTargetMode;
   sessionMode: SessionMode;
@@ -86,8 +87,23 @@ const DEFAULT_BOOKMARKS: BookmarkEntry[] = [
   { id: 'bm-gemini', title: 'Gemini', url: 'https://gemini.google.com', createdAt: 2 },
   { id: 'bm-youtube', title: 'YouTube', url: 'https://www.youtube.com', createdAt: 3 },
   { id: 'bm-gmail', title: 'Gmail', url: 'https://mail.google.com', createdAt: 4 },
-  { id: 'bm-translate', title: 'Translate', url: 'https://translate.google.com', createdAt: 5 }
+  { id: 'bm-translate', title: 'Translate', url: 'https://translate.google.com', createdAt: 5 },
+  { id: 'bm-facebook', title: 'Facebook', url: 'https://www.facebook.com', createdAt: 6 },
+  { id: 'bm-whatsapp', title: 'WhatsApp', url: 'https://web.whatsapp.com', createdAt: 7 },
+  { id: 'bm-drive', title: 'Drive', url: 'https://drive.google.com', createdAt: 8 },
+  { id: 'bm-tiktok', title: 'TikTok', url: 'https://www.tiktok.com', createdAt: 9 },
+  { id: 'bm-maps', title: 'Maps', url: 'https://maps.google.com', createdAt: 10 },
+  { id: 'bm-photos', title: 'Photos', url: 'https://photos.google.com', createdAt: 11 }
 ];
+/** Sites added to the top row in 2.5.4; existing users get them once */
+const ADDED_BOOKMARKS = ['bm-facebook', 'bm-whatsapp', 'bm-drive', 'bm-tiktok', 'bm-maps', 'bm-photos'];
+
+function withAddedBookmarks(saved: BookmarkEntry[] | undefined, done: boolean): BookmarkEntry[] {
+  if (!Array.isArray(saved) || (!done && saved.length === 0)) return DEFAULT_BOOKMARKS.map((b) => ({ ...b }));
+  if (done) return saved;
+  const has = (url: string): boolean => saved.some((b) => b.url.replace(/\/$/, '') === url);
+  return [...saved, ...DEFAULT_BOOKMARKS.filter((b) => ADDED_BOOKMARKS.includes(b.id) && !has(b.url))];
+}
 
 const DEFAULT_NEWTAB_SHORTCUTS: NewTabShortcut[] = [
   { id: 'sc-gemini', title: 'Gemini', url: 'https://gemini.google.com' },
@@ -155,6 +171,7 @@ export class AppStore {
       openTabIds: [1],
       chromeLayoutMigrated: true,
       newTabMigrated: true,
+      bookmarksAdded: true,
       selectedSlotId: 1,
       addressMode: 'selected',
       sessionMode: 'isolated',
@@ -201,13 +218,21 @@ export class AppStore {
           };
         }
       }
-      const rawOpenTabs = Array.isArray(parsed.openTabIds)
+      // Start like Chrome does, with one New Tab. Logins live in the tab's own session, so they stay.
+      // A multi-tab layout the user set up comes back as it was.
+      // It is the tab last used, not always tab 1: with separate logins per tab, that is where the user is signed in.
+      const savedTabs = Array.isArray(parsed.openTabIds)
         ? parsed.openTabIds.filter((n) => typeof n === 'number' && n >= 1 && n <= 15)
-        : [1];
+        : [];
+      const single = cols * rows === 1;
+      const lastTab =
+        parsed.selectedSlotId && savedTabs.includes(parsed.selectedSlotId) ? parsed.selectedSlotId : savedTabs[0] || 1;
+      const rawOpenTabs = single ? [lastTab] : savedTabs;
+      if (single && slotsObj[lastTab]) slotsObj[lastTab].url = 'cybercore://newtab';
       const openTabIds = rawOpenTabs.length > 0 ? Array.from(new Set(rawOpenTabs)).slice(0, 15) : [1];
       const selectedSlotId =
         typeof parsed.selectedSlotId === 'number' &&
-        (cols * rows > 1 ? parsed.selectedSlotId <= cols * rows : openTabIds.includes(parsed.selectedSlotId))
+        openTabIds.includes(parsed.selectedSlotId)
           ? parsed.selectedSlotId
           : openTabIds[0];
       return {
@@ -231,7 +256,8 @@ export class AppStore {
         quickLinks: Array.isArray(parsed.quickLinks) && parsed.quickLinks.length >= 18
           ? parsed.quickLinks
           : defaults.quickLinks,
-        bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : defaults.bookmarks,
+        bookmarksAdded: true,
+        bookmarks: withAddedBookmarks(parsed.bookmarks, Boolean(parsed.bookmarksAdded)),
         newTabShortcuts: Array.isArray(parsed.newTabShortcuts)
           ? parsed.newTabShortcuts
           : defaults.newTabShortcuts,

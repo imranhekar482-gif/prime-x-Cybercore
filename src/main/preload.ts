@@ -57,6 +57,8 @@ export interface GridApi {
   removeBookmark: (id: string) => Promise<BookmarkEntry[]>;
   createTab: (url?: string) => Promise<AppConfigSnapshot>;
   closeTab: (slotId: number) => Promise<AppConfigSnapshot>;
+  closeTabs: (slotIds: number[]) => Promise<AppConfigSnapshot>;
+  showTabMenu: (slotId: number) => Promise<string | null>;
   addNewTabShortcut: (title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
   updateNewTabShortcut: (id: string, title: string, url: string, icon?: string) => Promise<NewTabShortcut[]>;
   removeNewTabShortcut: (id: string) => Promise<NewTabShortcut[]>;
@@ -183,6 +185,8 @@ const api: GridApi = {
   removeBookmark: (id) => ipcRenderer.invoke('bookmarks:remove', id),
   createTab: (url) => ipcRenderer.invoke('tabs:create', url),
   closeTab: (slotId) => ipcRenderer.invoke('tabs:close', slotId),
+  closeTabs: (slotIds) => ipcRenderer.invoke('tabs:closeMany', slotIds),
+  showTabMenu: (slotId) => ipcRenderer.invoke('tabs:menu', slotId),
   addNewTabShortcut: (title, url, icon) => ipcRenderer.invoke('shortcuts:add', title, url, icon),
   updateNewTabShortcut: (id, title, url, icon) => ipcRenderer.invoke('shortcuts:update', id, title, url, icon),
   removeNewTabShortcut: (id) => ipcRenderer.invoke('shortcuts:remove', id),

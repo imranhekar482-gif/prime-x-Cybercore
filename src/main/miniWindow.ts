@@ -88,6 +88,7 @@ window.draw=(s)=>{
   x.onclick=(e)=>{e.stopPropagation();send('close',t.id)};
   d.onmousedown=(e)=>{if(e.button===0&&!e.target.closest('button')&&t.id!==window.active)send('select',t.id)};
   d.onauxclick=(e)=>{if(e.button===1)send('close',t.id)};
+  d.oncontextmenu=(e)=>{e.preventDefault();send('menu',t.id)};
   d.append(n,x);return d;
  }));
 };
@@ -340,6 +341,16 @@ export function openMiniWindow(opts: MiniWindowOptions): BrowserWindow {
     if (cmd === 'add') addTab(opts.home);
     else if (cmd === 'select') select(byId);
     else if (cmd === 'close') closeTab(byId);
+    else if (cmd === 'menu' && byId) {
+      Menu.buildFromTemplate([
+        { label: 'New tab', click: () => addTab(opts.home) },
+        { label: 'Reload', click: () => byId.view.webContents.reload() },
+        { type: 'separator' },
+        { label: 'Close this tab', click: () => closeTab(byId) },
+        { label: 'Close other tabs', enabled: tabs.length > 1, click: () => tabs.filter((t) => t !== byId).forEach(closeTab) },
+        { label: 'Close all tabs', click: () => win.close() }
+      ]).popup({ window: win });
+    }
     else if (cmd === 'back') wc.navigationHistory.goBack();
     else if (cmd === 'forward') wc.navigationHistory.goForward();
     else if (cmd === 'reload') wc.reload();
