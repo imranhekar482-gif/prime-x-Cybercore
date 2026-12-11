@@ -33,7 +33,7 @@ function resolvePopupPalette(theme: string) {
     midnight: { bg: '#1e2236', surface: '#272c45', hover: '#313757', pillBg: 'rgba(129,140,248,0.2)', pillText: '#c7d2fe' },
     emerald: { bg: '#172822', surface: '#1e342c', hover: '#274339', pillBg: 'rgba(16,185,129,0.2)', pillText: '#a7f3d0' },
     crimson: { bg: '#2c1b22', surface: '#38222b', hover: '#472c37', pillBg: 'rgba(244,63,94,0.2)', pillText: '#fecdd3' },
-    dark: { bg: '#2b252e', surface: '#362e39', hover: '#453b49', pillBg: 'rgba(168,199,250,0.22)', pillText: '#d3e3fd' }
+    dark: { bg: '#17181d', surface: '#20222a', hover: '#2c2f3a', pillBg: 'rgba(125,211,252,0.14)', pillText: '#bae6fd' }
   };
   const c = map[theme] || map.dark;
   return {
@@ -317,6 +317,7 @@ export class FloatingPopupController {
   .sec-title { font-size: 11px; font-weight: 700; color: ${pal.muted}; padding: 4px 4px 1px; }
   .group-card {
     background: ${pal.surface}; border-radius: 12px; overflow: hidden;
+    flex-shrink: 0;
     display: flex; flex-direction: column;
   }
   .row-btn {
@@ -376,7 +377,7 @@ export class FloatingPopupController {
   .acct-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; text-align: center; }
   .acct-av {
     width: 58px; height: 58px; border-radius: 50%;
-    background: linear-gradient(135deg, #1a73e8, #4f46e5); color: #fff;
+    background: linear-gradient(135deg, #8b5cf6, #22d3ee 55%, #34d399); color: #0b0c10;
     font-size: 24px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   }
   .acct-manage {
@@ -600,6 +601,8 @@ export class FloatingPopupController {
             </div>
           </div>
           <div class="sep"></div>
+          <button class="row-btn" onclick="act('modal', 'palette')"><span>Command Palette</span><span class="row-hint">Ctrl+K</span></button>
+          <button class="row-btn" onclick="act('modal', 'dock')"><span>Stealth App Dock</span><span class="row-hint">Ctrl+Shift+A</span></button>
           <button class="row-btn" onclick="act('print')"><span>Print</span><span class="row-hint">Ctrl+P</span></button>
           <button class="row-btn" onclick="act('openGemini')"><span>Open Gemini in Side Panel</span><span class="row-hint">✦</span></button>
           <button class="row-btn" onclick="act('translate')"><span>Translate (বাংলা / Auto)</span></button>
@@ -609,9 +612,6 @@ export class FloatingPopupController {
           <button class="row-btn" onclick="act('devTools')"><span>Developer Tools</span><span class="row-hint">F12</span></button>
           <button class="row-btn" onclick="act('modal', 'proxy')"><span>Tab Proxy Settings</span></button>
           <button class="row-btn" onclick="act('modal', 'workspaces')"><span>Operators &amp; Workspaces</span></button>
-          <div class="sep"></div>
-          <button class="row-btn" onclick="act('modal', 'palette')"><span>⌘ Command Palette</span><span class="row-hint">Ctrl+K</span></button>
-          <button class="row-btn" onclick="act('modal', 'dock')"><span>🕶 Stealth App Dock</span><span class="row-hint">Ctrl+Shift+A</span></button>
         </div>
       </div>
 

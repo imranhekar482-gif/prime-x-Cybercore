@@ -327,7 +327,7 @@ function getSearchEngineMeta(engine: SearchEngineId): { label: string; badge: st
 
 function renderBookmarksBar(): void {
   if (!state) return;
-  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false);
+  bookmarksBar.classList.toggle('hidden', state.showBookmarksBar === false || !(state.bookmarks || []).length);
   bookmarksBar.innerHTML = '';
 
   for (const bm of state.bookmarks || []) {
@@ -2484,6 +2484,7 @@ function bindEvents(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    if (handleV25Keys(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (e.key === 'Escape') {
@@ -2716,7 +2717,7 @@ function saveLabs(next: LabsSettings): void {
   try {
     localStorage.setItem(LABS_KEY, JSON.stringify(next));
   } catch {
-    showToast('Wallpaper too large to save — choose a smaller image (< 4 MB).');
+    showToast('Could not save these settings: storage is full.');
   }
   applyLabs(next);
 }
@@ -2856,7 +2857,7 @@ function fuzzyScore(text: string, query: string): number {
 
 function openCommandPalette(): void {
   const all = buildPaletteItems();
-  void openModal('⌘ Command Palette', (body) => {
+  void openModal('Command Palette', (body) => {
     body.classList.add('px-palette');
     const input = document.createElement('input');
     input.className = 'modal-input px-palette-input';
@@ -2952,10 +2953,10 @@ async function openStealthDock(): Promise<void> {
     return;
   }
 
-  void openModal('🕶 Stealth App Dock', (body) => {
+  void openModal('Stealth App Dock', (body) => {
     const intro = document.createElement('p');
     intro.className = 'px-muted';
-    intro.textContent = 'Keep any web app tucked inside the browser. Hidden apps never appear in the palette, history UI or tab strip until you reveal them.';
+    intro.textContent = 'Keep web apps one shortcut away. Hidden apps stay out of the Command Palette; once opened they still show as a tab and in history.';
     body.appendChild(intro);
 
     const grid = document.createElement('div');
@@ -2977,12 +2978,12 @@ async function openStealthDock(): Promise<void> {
         let host = a.url;
         try { host = new URL(a.url).hostname; } catch { /* keep raw */ }
         card.innerHTML = `
-          <img class="px-dock-fav" alt="" src="https://www.google.com/s2/favicons?sz=64&domain=${encodeURIComponent(host)}" />
+          <div class="px-dock-fav" aria-hidden="true">${escapeHtml((a.name.trim()[0] || '?').toUpperCase())}</div>
           <div class="px-dock-name">${escapeHtml(a.name)}</div>
           <div class="px-dock-host">${escapeHtml(host)}</div>
           <div class="px-dock-actions">
             <button type="button" data-a="open" class="primary-sm-btn">Open</button>
-            <button type="button" data-a="hide" class="pane-btn" title="${a.hidden ? 'Reveal' : 'Hide'}">${a.hidden ? '👁' : '🙈'}</button>
+            <button type="button" data-a="hide" class="pane-btn" title="${a.hidden ? 'Show in Command Palette' : 'Hide from Command Palette'}">${a.hidden ? 'Show' : 'Hide'}</button>
             <button type="button" data-a="del" class="pane-btn" title="Remove">✕</button>
           </div>`;
         card.querySelector('[data-a="open"]')?.addEventListener('click', () => { closeModal(); void openUrlInNewTab(a.url); });
@@ -3044,6 +3045,20 @@ async function openStealthDock(): Promise<void> {
 
 // ---------------- Cyber Labs (hidden settings) ----------------
 
+/** Downscale to at most 2560px so it fits storage and decodes quickly on every New Tab. */
+async function prepareWallpaper(f: File): Promise<string> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k);
+  cv.height = Math.round(bmp.height * k);
+  const ctx = cv.getContext('2d');
+  if (!ctx) throw new Error('no canvas');
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  return cv.toDataURL('image/jpeg', 0.86);
+}
+
 function toggleFocusMode(): void {
   const l = loadLabs();
   l.focusMode = !l.focusMode;
@@ -3052,11 +3067,11 @@ function toggleFocusMode(): void {
 }
 
 function openCyberLabs(): void {
-  void openModal('🧪 Cyber Labs — Hidden Settings', (body) => {
+  void openModal('Cyber Labs', (body) => {
     const l = loadLabs();
     const note = document.createElement('p');
     note.className = 'px-muted';
-    note.textContent = 'Experimental switches not found in other browsers. Changes apply instantly.';
+    note.textContent = 'Changes apply instantly.';
     body.appendChild(note);
 
     const toggle = (key: keyof LabsSettings, title: string, sub: string) => {
@@ -3075,9 +3090,9 @@ function openCyberLabs(): void {
       body.appendChild(row);
     };
 
-    toggle('ultraSmooth', 'Ultra-Smooth Render Profile', 'GPU-composited UI layers, containment & 120 Hz-friendly easing');
-    toggle('glassUi', 'Aurora Glass UI', 'macOS-style translucent vibrancy on toolbar, menus & panels');
-    toggle('reduceMotion', 'Reduce Motion', 'Disable UI animations for max responsiveness on low-end PCs');
+    toggle('ultraSmooth', 'Ultra-Smooth Render Profile', 'Keeps browser UI on its own GPU layers');
+    toggle('glassUi', 'Aurora Glass UI', 'Translucent toolbar when a wallpaper is set');
+    toggle('reduceMotion', 'Reduce Motion', 'Turn off interface animations');
     toggle('compactUi', 'Compact Density', 'Slimmer tab strip & toolbar — more room for pages');
     toggle('focusMode', 'Focus Mode', 'Hide bookmarks bar & extras (Ctrl+Shift+F)');
     toggle('dockRequiresPin', 'PIN-protect Stealth App Dock', 'Ask for vault PIN before revealing hidden apps');
@@ -3102,14 +3117,22 @@ function openCyberLabs(): void {
     clear.className = 'pane-btn';
     clear.textContent = 'Remove';
     pick.addEventListener('click', () => file.click());
-    clear.addEventListener('click', () => { l.wallpaper = ''; saveLabs(l); showToast('Wallpaper removed'); });
+    clear.addEventListener('click', () => { l.wallpaper = ''; saveLabs(l); void api.setWallpaper({ image: null, dim: 0, blur: 0 }); pick.textContent = 'Choose Picture'; showToast('Wallpaper removed'); });
     file.addEventListener('change', () => {
       const f = file.files?.[0];
       if (!f) return;
-      if (f.size > 4 * 1024 * 1024) { showToast('Please pick an image under 4 MB'); return; }
-      const reader = new FileReader();
-      reader.onload = () => { l.wallpaper = String(reader.result || ''); saveLabs(l); showToast('Wallpaper applied ✨'); };
-      reader.readAsDataURL(f);
+      void (async () => {
+        try {
+          l.wallpaper = await prepareWallpaper(f);
+          saveLabs(l);
+          await api.setWallpaper({ image: l.wallpaper, dim: l.wallpaperDim, blur: l.wallpaperBlur });
+          pick.textContent = 'Change Picture';
+          showToast('Wallpaper applied');
+        } catch {
+          showToast('Could not read that picture. Try a JPG, PNG or WebP file.');
+        }
+        file.value = '';
+      })();
     });
     wpRow.append(pick, clear, file);
     body.appendChild(wpRow);
@@ -3123,7 +3146,8 @@ function openCyberLabs(): void {
       r.min = '0';
       r.max = String(max);
       r.value = String(l[key]);
-      r.addEventListener('input', () => { l[key] = Number(r.value); saveLabs(l); });
+      r.addEventListener('input', () => { l[key] = Number(r.value); applyLabs(l); });
+      r.addEventListener('change', () => { saveLabs(l); if (l.wallpaper) void api.setWallpaper({ dim: l.wallpaperDim, blur: l.wallpaperBlur }); });
       row.appendChild(r);
       body.appendChild(row);
     };
@@ -3175,7 +3199,6 @@ function interceptV25Url(raw: string): boolean {
 
 function bindV25(): void {
   applyLabs();
-  window.addEventListener('keydown', (e) => { if (handleV25Keys(e)) e.stopImmediatePropagation(); }, true);
   api.onOpenModalKind((kind) => {
     if (kind === 'palette') openCommandPalette();
     else if (kind === 'dock') void openStealthDock();

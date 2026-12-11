@@ -1,5 +1,6 @@
 import { AppStore } from './store';
 import { getGoogleAppSvg } from './googleIcons';
+import { readWallpaper } from './wallpaper';
 
 function escAttr(str: string): string {
   return String(str || '')
@@ -12,8 +13,8 @@ function escAttr(str: string): string {
 function resolveNewTabPalette(theme: string, accentColor: string) {
   if (theme === 'light') {
     return {
-      bg: '#ffffff',
-      surface: '#f8f9fa',
+      bg: '#f4f5f8',
+      surface: '#ffffff',
       cardBg: '#ffffff',
       tileBg: '#f1f3f4',
       tileHover: '#e8eaed',
@@ -23,8 +24,6 @@ function resolveNewTabPalette(theme: string, accentColor: string) {
       pillHover: '#e2e6ea',
       border: 'rgba(60, 64, 67, 0.16)',
       accent: accentColor || '#1a73e8',
-      wordmarkHtml:
-        '<span style="color:#4285f4">G</span><span style="color:#ea4335">o</span><span style="color:#fbbc05">o</span><span style="color:#4285f4">g</span><span style="color:#34a853">l</span><span style="color:#ea4335">e</span>',
       searchBg: '#ffffff',
       searchBorder: '1px solid #dfe1e5',
       searchShadow: '0 2px 8px rgba(32,33,36,0.12)'
@@ -35,7 +34,7 @@ function resolveNewTabPalette(theme: string, accentColor: string) {
     midnight: { bg: '#16192b', surface: '#1e233a', cardBg: '#252b47', tileBg: '#262b47', tileHover: '#313759', pillBg: '#232842', pillHover: '#2e3454' },
     emerald: { bg: '#13221d', surface: '#1a2e27', cardBg: '#203830', tileBg: '#213a31', tileHover: '#2a4a3f', pillBg: '#1d332c', pillHover: '#264239' },
     crimson: { bg: '#26181e', surface: '#311f27', cardBg: '#3b262f', tileBg: '#3d2730', tileHover: '#4d323d', pillBg: '#36222a', pillHover: '#452b35' },
-    dark: { bg: '#322b35', surface: '#28232b', cardBg: '#36303a', tileBg: '#241f27', tileHover: '#4c4251', pillBg: '#3f3743', pillHover: '#4e4453' }
+    dark: { bg: '#0e0f13', surface: '#17181d', cardBg: '#20222a', tileBg: '#1b1d24', tileHover: '#262933', pillBg: '#1b1d24', pillHover: '#262933' }
   };
 
   const c = themeBgMap[theme] || themeBgMap.dark;
@@ -45,7 +44,6 @@ function resolveNewTabPalette(theme: string, accentColor: string) {
     muted: '#c4c7c5',
     border: 'rgba(255, 255, 255, 0.12)',
     accent: accentColor || '#a8c7fa',
-    wordmarkHtml: 'Google',
     searchBg: '#ffffff',
     searchBorder: 'none',
     searchShadow: '0 4px 18px rgba(0,0,0,0.28)'
@@ -65,6 +63,9 @@ export function renderNewTabHtml(store: AppStore): string {
   const sessionMode = data.sessionMode || 'isolated';
   const showShortcuts = data.showShortcuts !== false;
   const shortcutsCompact = Boolean(data.shortcutsCompact);
+
+  const wp = readWallpaper();
+  const isLight = data.theme === 'light' && !wp;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -136,19 +137,6 @@ export function renderNewTabHtml(store: AppStore): string {
     padding: 52px 20px 80px;
     animation: fadeSlideUp 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  @keyframes aiGlow {
-    0%, 100% { box-shadow: 0 4px 20px rgba(0,0,0,0.28), 0 0 0 1px rgba(168,199,250,0.18); }
-    50% { box-shadow: 0 6px 26px rgba(56,189,248,0.22), 0 0 0 2px rgba(168,199,250,0.42); }
-  }
-  .brand-kicker {
-    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-    background: var(--nt-pill-bg); border: 1px solid var(--nt-border); font-size: 11px; font-weight: 700;
-    letter-spacing: 1px; color: var(--nt-accent); margin-bottom: 10px;
-  }
-  .google-wordmark {
-    font-size: 70px; font-weight: 600; letter-spacing: -2px;
-    line-height: 1; margin-bottom: 24px; font-family: 'Segoe UI', Arial, sans-serif;
-  }
   .search-wrap {
     width: min(670px, 92vw);
     height: 48px;
@@ -159,7 +147,6 @@ export function renderNewTabHtml(store: AppStore): string {
     display: flex; align-items: center;
     padding: 0 8px 0 16px; gap: 8px;
     transition: transform 0.16s ease, box-shadow 0.16s ease;
-    animation: aiGlow 4s ease-in-out infinite;
   }
   .mic-btn {
     width: 32px; height: 32px; border-radius: 50%; border: none; background: transparent;
@@ -362,9 +349,46 @@ export function renderNewTabHtml(store: AppStore): string {
     padding: 7px 14px; border-radius: 999px; border: none; margin-right: auto;
     background: rgba(239,68,68,0.18); color: #f87171; cursor: pointer; font-size: 12.5px;
   }
+
+  /* Aurora Core start page */
+  html, body, .brand-title { font-family: 'Segoe UI Variable Display', 'Segoe UI', Roboto, Arial, sans-serif; }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgba(128,134,150,0.4); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+  .wallpaper { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #000; }
+  .wallpaper img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .main { padding-top: clamp(20px, 7vh, 76px); }
+  .clock { font-size: clamp(52px, 9vw, 84px); font-weight: 300; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  .greeting { margin: 10px 0 26px; font-size: 15px; color: var(--nt-muted); }
+  .brand-title { display: flex; align-items: center; gap: 9px; margin-bottom: 22px; font-size: 14px; font-weight: 700; }
+  .brand-title svg { display: block; }
+  .search-wrap { height: 54px; border-radius: 18px; padding: 0 10px 0 18px; transition: border-color 0.16s ease, box-shadow 0.16s ease; }
+  .search-wrap:focus-within { transform: none; border-color: var(--nt-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--nt-accent) 18%, transparent); }
+  ${isLight ? '' : `
+  .search-wrap { background: ${wp ? 'rgba(18,19,24,0.78)' : 'var(--nt-surface)'}; border: 1px solid var(--nt-border); box-shadow: none; }
+  .search-input { color: var(--nt-text); }
+  .search-input::placeholder, .search-icon { color: var(--nt-muted); }
+  .mic-btn { color: var(--nt-muted); }
+  .mic-btn:hover { background: var(--nt-tile-hover); color: var(--nt-text); }
+  .ai-mode-btn { background: var(--nt-tile-bg); border-color: var(--nt-border); color: var(--nt-text); }
+  .ai-mode-btn:hover { background: var(--nt-tile-hover); }`}
+  .ai-mode-btn { height: 36px; border-radius: 11px; }
+  .quick-ai-pill { border: 1px solid var(--nt-border); border-radius: 12px; }
+  .shortcut-tile { border-radius: 16px; }
+  .shortcut-circle { border-radius: 15px; width: 52px; height: 52px; box-shadow: none; border: 1px solid var(--nt-border); }
+  .avatar-pill, .acct-avatar-lg { background: linear-gradient(135deg, #8b5cf6, #22d3ee 55%, #34d399); color: #0b0c10; }
+  .btn-pri { background: var(--nt-accent); color: #0b0c10; }
+  ${data.theme === 'light' ? '.btn-pri { color: #fff; background: #1a56db; }' : ''}
+  ${wp ? `
+  :root { --nt-text: #fff; --nt-muted: rgba(255,255,255,0.8); --nt-border: rgba(255,255,255,0.18);
+    --nt-surface: #17181d; --nt-card: #20222a; --nt-bg: #0e0f13;
+    --nt-tile-bg: rgba(18,19,24,0.72); --nt-tile-hover: rgba(52,55,66,0.85); --nt-pill-bg: rgba(18,19,24,0.72); --nt-pill-hover: rgba(52,55,66,0.85); }
+  body { background: transparent; }
+  .clock, .greeting, .brand-title, .shortcut-title, .top-link { text-shadow: 0 1px 6px rgba(0,0,0,0.55); }` : ''}
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+  ${wp ? `<div class="wallpaper"><img alt="" src="cybercore://newtab/__wallpaper?v=${wp.version}" style="filter:brightness(${(1 - wp.dim / 100).toFixed(2)})${wp.blur > 0 ? ` blur(${wp.blur}px)` : ''};${wp.blur > 0 ? 'transform:scale(1.08)' : ''}" /></div>` : ''}
   <header class="topbar">
     <a class="top-link" href="https://mail.google.com">Gmail</a>
     <a class="top-link" href="https://www.google.com/imghp">Images</a>
@@ -407,8 +431,14 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
   <main class="main">
-    <div class="brand-kicker">✦ PRIME X CYBERCORE</div>
-    <div class="google-wordmark">${pal.wordmarkHtml}</div>
+    <div class="brand-title"><svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+  <defs><linearGradient id="ntLogo" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#8b5cf6"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+  <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5S25.9 30.5 16 30.5 1.5 25.9 1.5 16 6.1 1.5 16 1.5Z" fill="url(#ntLogo)"/>
+  <path d="M9.5 9.5 22.5 22.5M22.5 9.5 9.5 22.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="2.4" fill="#22d3ee" stroke="#fff"/>
+</svg><span>PRIME X CYBERCORE</span></div>
+    <div id="clock" class="clock"></div>
+    <div id="greeting" class="greeting"></div>
 
     <form id="search-form" class="search-wrap">
       <span class="search-icon">
@@ -469,6 +499,19 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
 <script>
+  (function startClock() {
+    const clock = document.getElementById('clock');
+    const greeting = document.getElementById('greeting');
+    function tick() {
+      const now = new Date();
+      const h = now.getHours();
+      clock.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const hello = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+      greeting.textContent = hello + ' · ' + now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+      setTimeout(tick, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 20);
+    }
+    tick();
+  })();
   let shortcuts = ${shortcutsJson};
   const quickLinks = ${quickLinksJson};
   const engine = ${JSON.stringify(searchEngine)};

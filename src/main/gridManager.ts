@@ -16,6 +16,7 @@ import {
   WorkspacePreset
 } from '../shared/types';
 import { AppStore } from './store';
+import { readWallpaper, readWallpaperImage } from './wallpaper';
 import { renderNewTabHtml } from './newTabPage';
 import {
   renderCustomizeSidePanelHtml,
@@ -193,6 +194,15 @@ export class GridManager {
         const isApiRoute = urlObj.hostname === 'api' || urlObj.pathname.startsWith('/__api/');
 
         if (!isApiRoute) {
+        if (urlObj.hostname === 'newtab' && urlObj.pathname === '/__wallpaper') {
+          const meta = readWallpaper();
+          const img = meta ? readWallpaperImage() : null;
+          if (!meta || !img) return new Response(null, { status: 404 });
+          return new Response(new Uint8Array(img), {
+            headers: { 'content-type': meta.mime, 'cache-control': 'private, max-age=31536000, immutable' }
+          });
+        }
+
         if (urlObj.hostname === 'newtab') {
           return new Response(renderNewTabHtml(this.store), {
             headers: { 'content-type': 'text/html; charset=utf-8' }
@@ -320,6 +330,13 @@ export class GridManager {
             if (!this.win.isDestroyed()) {
               this.win.webContents.send('ui:openSidePanel', { mode: 'customize' });
             }
+            return new Response('{"ok":true}', {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
+          if (apiPath === '/open-labs' && request.method === 'POST') {
+            if (!this.win.isDestroyed()) this.win.webContents.send('ui:openModalKind', 'labs');
             return new Response('{"ok":true}', {
               headers: { 'content-type': 'application/json; charset=utf-8' }
             });

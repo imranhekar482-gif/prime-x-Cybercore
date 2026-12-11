@@ -18,6 +18,7 @@ import {
 } from '../shared/types';
 import { FloatingPopupController, OmniboxSuggestionItem, PopupKind } from './floatingPopup';
 import { GithubVaultService } from './githubVault';
+import { saveWallpaper, WallpaperUpdate } from './wallpaper';
 import { GridManager, MAX_SLOTS, normalizeUrlInput } from './gridManager';
 import { SecretVaultStore } from './secretVault';
 import { AppStore } from './store';
@@ -87,6 +88,11 @@ function registerCoreIpcHandlers(): void {
 
   ipcMain.handle('ui:setTheme', (_e, theme: ThemeMode) => {
     store.setTheme(theme);
+    gridManager.refreshOpenNewTabs();
+  });
+
+  ipcMain.handle('ui:setWallpaper', (_e, update: WallpaperUpdate) => {
+    saveWallpaper(update);
     gridManager.refreshOpenNewTabs();
   });
 

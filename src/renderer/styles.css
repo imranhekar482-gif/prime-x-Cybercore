@@ -1731,7 +1731,8 @@ html.px-has-wallpaper body::before {
   filter: blur(var(--px-wallpaper-blur)) brightness(calc(1 - var(--px-wallpaper-dim)));
   pointer-events: none;
 }
-html.px-has-wallpaper body { background: #000; }
+html.px-has-wallpaper { background: #000; }
+html.px-has-wallpaper body { background: transparent; }
 html.px-has-wallpaper #titlebar { background: transparent; }
 html.px-has-wallpaper #global-toolbar,
 html.px-has-wallpaper .bookmarks-bar {
@@ -1739,10 +1740,9 @@ html.px-has-wallpaper .bookmarks-bar {
 }
 
 /* Aurora Glass (macOS-like vibrancy) */
-html.px-glass #global-toolbar,
-html.px-glass .bookmarks-bar {
+html.px-glass.px-has-wallpaper #global-toolbar,
+html.px-glass.px-has-wallpaper .bookmarks-bar {
   background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
-  backdrop-filter: saturate(1.6) blur(18px);
 }
 html.px-glass .modal-dialog {
   background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
@@ -1750,7 +1750,6 @@ html.px-glass .modal-dialog {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--border-strong));
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
-html.px-glass .modal-backdrop { backdrop-filter: blur(3px); }
 html.px-glass .chrome-load-bar { background: var(--px-aurora); }
 
 /* Compact density */
@@ -1872,8 +1871,9 @@ html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0
   box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft), 0 6px 20px rgba(0,0,0,0.3);
 }
 #global-url-input { font-size: 13px; letter-spacing: 0.1px; }
+.nav-round-btn, .chrome-dots-btn { width: 30px; }
 .nav-round-btn, .chrome-icon-btn, .chrome-dots-btn {
-  width: 30px; height: 30px; border-radius: 9px;
+  height: 30px; border-radius: 9px;
   transition: background 0.15s var(--px-ease), transform 0.12s var(--px-ease);
 }
 .nav-round-btn:active, .chrome-icon-btn:active, .chrome-dots-btn:active, .chrome-tab:active { transform: scale(0.94); }
@@ -1885,3 +1885,20 @@ html[data-theme='light'] .chrome-tab.active { box-shadow: 0 1px 4px rgba(0,0,0,0
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-muted) 35%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 html.px-compact #global-toolbar { height: 36px; }
+
+/* UI polish: one quiet toolbar, no borders until hover */
+.chrome-icon-btn, .chrome-dots-btn { background: transparent; border-color: transparent; }
+.chrome-icon-btn { padding: 0 8px; }
+.nav-round-btn:hover, .chrome-icon-btn:hover, .chrome-dots-btn:hover { background: var(--bg-elevated); border-color: transparent; }
+.chrome-actions-group { gap: 4px; }
+:is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#global-url-input:focus-visible, .px-palette-input:focus-visible { outline: none; }
+.bookmarks-bar { border-bottom: 0; box-shadow: 0 1px 0 var(--border-color); }
+.bookmark-pill { border-color: transparent; background: transparent; border-radius: 8px; }
+.bookmark-pill:hover { background: var(--bg-elevated); }
+html[data-theme='light'] { --shadow-modal: 0 18px 42px rgba(60, 64, 67, 0.24); }
+html[data-theme='light'] .brand-wordmark { background: none; color: var(--text-primary); }
+.px-dock-fav { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 17px; font-weight: 700; }
+.px-dock-card .px-dock-actions .pane-btn { width: auto; padding: 0 8px; }
+.px-row > .pane-btn { width: auto; height: 28px; padding: 0 12px; }
+input[type='range'], input[type='radio'], input[type='checkbox'] { accent-color: var(--accent); }

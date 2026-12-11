@@ -17,10 +17,18 @@ function escapeHtml(text: string): string {
 
 function getThemeVars(theme: ThemeMode, accent: string): string {
   const isLight = theme === 'light';
+  const darkMap: Record<string, { bg: string; surface: string; surface2: string }> = {
+    dark: { bg: '#0e0f13', surface: '#17181d', surface2: '#20222a' },
+    midnight: { bg: '#090b12', surface: '#0f1320', surface2: '#171c30' },
+    emerald: { bg: '#07100d', surface: '#0c1a15', surface2: '#13261f' },
+    crimson: { bg: '#12090c', surface: '#1b0f13', surface2: '#26161b' }
+  };
+  const dark = darkMap[theme] || darkMap.dark;
   return `
-    --bg: ${isLight ? '#f8f9fa' : theme === 'midnight' ? '#090d16' : '#1f1f23'};
-    --surface: ${isLight ? '#ffffff' : '#292a2e'};
-    --surface-2: ${isLight ? '#f1f3f4' : '#323338'};
+    color-scheme: ${isLight ? 'light' : 'dark'};
+    --bg: ${isLight ? '#f4f5f8' : dark.bg};
+    --surface: ${isLight ? '#ffffff' : dark.surface};
+    --surface-2: ${isLight ? '#eceef3' : dark.surface2};
     --border: ${isLight ? '#dadce0' : 'rgba(255,255,255,0.1)'};
     --text: ${isLight ? '#202124' : '#e8eaed'};
     --muted: ${isLight ? '#5f6368' : '#9aa0a6'};
@@ -31,9 +39,11 @@ function getThemeVars(theme: ThemeMode, accent: string): string {
   `;
 }
 
-const BRAND_LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="10.5" fill="#18181b" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.35"/>
-  <path d="M7.5 7.5L16.5 16.5M16.5 7.5L7.5 16.5" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+const BRAND_LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+  <defs><linearGradient id="pxLogo" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#8b5cf6"/><stop offset=".5" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+  <path d="M16 1.5c9.9 0 14.5 4.6 14.5 14.5S25.9 30.5 16 30.5 1.5 25.9 1.5 16 6.1 1.5 16 1.5Z" fill="url(#pxLogo)"/>
+  <path d="M9.5 9.5 22.5 22.5M22.5 9.5 9.5 22.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="2.4" fill="#22d3ee" stroke="#fff"/>
 </svg>`;
 
 export interface ExtensionsPageRenderInput {
@@ -103,7 +113,7 @@ button, input { font-family: inherit; }
   width: 248px; flex-shrink: 0; padding: 16px 10px; display: flex; flex-direction: column; justify-content: space-between;
 }
 .nav-item {
-  width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 0 999px 999px 0;
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 10px;
   border: 0; background: transparent; color: var(--text); font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left;
 }
 .nav-item:hover { background: var(--surface-2); }
@@ -466,7 +476,7 @@ body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; 
 .layout { display: flex; flex: 1; }
 .sidebar { width: 256px; flex-shrink: 0; padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
 .nav-btn {
-  width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-radius: 0 999px 999px 0;
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-radius: 10px;
   border: 0; background: transparent; color: var(--text); font-size: 13.5px; cursor: pointer; text-align: left;
 }
 .nav-btn:hover { background: var(--surface-2); }
@@ -585,7 +595,7 @@ function render() {
       <div class="card">
         <div class="row">
           <div style="display:flex;align-items:center;gap:12px">
-            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#1a73e8,#4f46e5);color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center">P</div>
+            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#22d3ee 55%,#34d399);color:#fff;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center">P</div>
             <div><div><b>PRIME USER — Google Profile</b></div><div class="row-sub">Gmail, Drive, Gemini &amp; Chrome Web Store share active Google login (\${state.sessionMode === 'isolated' ? 'Per-Tab Session' : 'Shared Session'})</div></div>
           </div>
           <button class="btn primary" onclick="location.href='https://accounts.google.com'">Google Sign-in ↗</button>
@@ -911,6 +921,12 @@ label.radio { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; 
   </div>
 
   <div class="card">
+    <div class="title">Wallpaper &amp; effects</div>
+    <div class="sub" style="margin-bottom:10px">Use your own picture on New Tab and the toolbar, plus glass, focus and compact modes.</div>
+    <button id="btn-labs" style="width:100%;height:34px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);cursor:pointer;font-size:12.5px;font-weight:600">Open wallpaper &amp; Cyber Labs</button>
+  </div>
+
+  <div class="card">
     <div class="title">Toolbar & Shortcuts</div>
     <div class="row"><span>Show bookmarks bar</span><button class="switch" id="sw-bm"></button></div>
     <div class="row"><span>Show shortcuts</span><button class="switch" id="sw-sc"></button></div>
@@ -926,6 +942,7 @@ label.radio { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; 
 
 <script>
 const st = ${safeData};
+document.getElementById('btn-labs').onclick = () => fetch('/__api/open-labs', { method: 'POST' });
 const swatches = ${JSON.stringify(swatches)};
 
 async function save(patch) {

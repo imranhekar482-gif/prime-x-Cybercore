@@ -2,12 +2,16 @@
 
 ## New in v2.5.0 — "Aurora Core"
 
-- **New logo**: aurora hexagon (violet → cyan → mint) with orbital ring and ice-white X; new app icon + titlebar wordmark.
+- **New logo**: aurora squircle (violet → cyan → mint) with white X and glowing core; new app icon + titlebar wordmark.
 - **Command Palette** (`Ctrl+K` / `Ctrl+Shift+P`): fuzzy search over tabs, actions, bookmarks, apps and stealth apps, or type a URL.
-- **Stealth App Dock** (`Ctrl+Shift+A`, `cybercore://dock`): keep any web app hidden inside the browser; hide/reveal per app; optionally PIN-locked with the vault PIN.
+- **Stealth App Dock** (`Ctrl+Shift+A`, `cybercore://dock`): keep web apps one shortcut away; hide/show per app; optionally PIN-locked with the vault PIN.
 - **Cyber Labs hidden settings** (`Ctrl+Alt+Shift+L`, `cybercore://labs`, `chrome://flags`): Ultra-Smooth render profile, Aurora Glass (mac-style vibrancy), Reduce Motion, Compact density, Focus Mode (`Ctrl+Shift+F`), custom wallpaper from your own picture (dim/blur), signature accent colors.
 - **Smoothness**: zero-copy GPU uploads, smooth scrolling, native GPU memory buffers, back/forward cache, parallel downloads, D3D11 video decode; GPU-composited UI layers.
 - Shortcuts work even while a web page has focus.
+- **One design everywhere**: New Tab (clock, greeting, own branding), Settings, Extensions, menus and side panel share the graphite palette.
+- **Wallpaper on New Tab and toolbar**: any JPG/PNG/WebP, downscaled to 2560 px; also reachable from Customize Browser.
+- Hiding a dock app only removes it from the Command Palette. Opened apps still show as tabs and in history; the dock list is not encrypted.
+- Dev testing: set `PXCC_DEV_PROFILE` to a folder to run an unpackaged build without touching the real profile.
 - GitHub folder push stays in Secret Vault → GitHub.
 
 ## Completed in v2.1.0 (Verified via CDP & Production Build)
