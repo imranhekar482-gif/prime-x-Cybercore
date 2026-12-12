@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, MenuItemConstructorOptions, nativeImage, session, WebContentsView } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, MenuItemConstructorOptions, nativeImage, screen, session, WebContentsView } from 'electron';
 import { execFile } from 'child_process';
 import { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import * as fs from 'fs';
@@ -51,6 +51,8 @@ interface ManagedSlot {
   slotId: number;
   partition: string;
   view: WebContentsView | null;
+  /** Developer tools docked to the right of the page, like Chrome */
+  devView?: WebContentsView | null;
   bounds: SlotBoundsPayload | null;
   state: SlotRuntimeState;
   extensionsLoaded: Set<string>;
@@ -69,7 +71,7 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
   if (!trimmed) {
     return 'cybercore://newtab';
   }
-  if (/^(https?:\/\/|cybercore:\/\/|about:|file:\/\/)/i.test(trimmed)) {
+  if (/^(https?:\/\/|cybercore:\/\/|about:|file:\/\/|view-source:https?:\/\/)/i.test(trimmed)) {
     return trimmed;
   }
   const looksLikeDomainOrIp =
@@ -80,7 +82,12 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
   if (looksLikeDomainOrIp) {
     return `https://${trimmed}`;
   }
-  const q = encodeURIComponent(trimmed);
+  return searchUrlFor(trimmed, searchEngine);
+}
+
+/** Address of a web search for this text */
+export function searchUrlFor(text: string, searchEngine: SearchEngineId = 'google'): string {
+  const q = encodeURIComponent(text.trim());
   if (searchEngine === 'duckduckgo') return `https://duckduckgo.com/?q=${q}`;
   if (searchEngine === 'bing') return `https://www.bing.com/search?q=${q}`;
   if (searchEngine === 'brave') return `https://search.brave.com/search?q=${q}`;
@@ -91,6 +98,8 @@ export function normalizeUrlInput(rawInput: string, searchEngine: SearchEngineId
 
 import type { OpenPageIcon } from './bookmarkIcons';
 import { openMiniWindow } from './miniWindow';
+import { buildPageMenu, type PageMenuHost } from './pageMenu';
+import { prepareMenuIcons } from './menuIcons';
 import { lookupSite, type SiteInfo } from './siteLookup';
 
 /** Columns and rows that fit this many panes */
@@ -198,6 +207,7 @@ export class GridManager {
     this.store = store;
     ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
     this.attachProxyLoginHandler();
+    setTimeout(prepareMenuIcons, 2500);
     if (this.getSessionMode() === 'shared') {
       const sharedSes = this.getSharedSession();
       this.attachCyberProtocolToSession(sharedSes);
@@ -1316,7 +1326,32 @@ export class GridManager {
     view.setVisible(true);
   }
 
-  public openIncognitoWindow(): void {
+  /** What the right-click menu of a tab may do */
+  private pageMenuHost(slotId: number, partition: string): PageMenuHost {
+    return {
+      window: this.win,
+      devTools: {
+        open: (separate) => this.openSlotDevTools(slotId, separate),
+        isOpen: () => this.isSlotDevToolsOpen(slotId),
+        frontend: () => this.slots.get(slotId)?.devView?.webContents ?? this.slots.get(slotId)?.view?.webContents.devToolsWebContents ?? null
+      },
+      openInNewTab: (url) => void this.openLinkInNewTab(url),
+      openInNewWindow: (url) => {
+        this.attachCyberProtocolToSession(session.fromPartition(partition));
+        this.openMini(partition, false, url);
+      },
+      openInIncognito: (url) => this.openIncognitoWindow(url),
+      askGemini: () => {
+        this.setSidePanelMode('gemini');
+        if (!this.win.isDestroyed()) this.win.webContents.send('ui:openSidePanel', { mode: 'gemini' });
+      },
+      screenshot: () => void this.captureSlotScreenshot(slotId),
+      translatePage: () => void this.translateSlot(slotId, 'bn'),
+      searchUrl: (text) => searchUrlFor(text, this.store.getState().searchEngine)
+    };
+  }
+
+  public openIncognitoWindow(firstUrl?: string): void {
     const part = `incognito-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const ses = session.fromPartition(part);
     ses.setUserAgent(
@@ -1324,7 +1359,7 @@ export class GridManager {
     );
     this.attachCyberProtocolToSession(ses);
 
-    const win = this.openMini(part, true);
+    const win = this.openMini(part, true, firstUrl);
     win.on('closed', () => {
       void ses.clearStorageData().catch(() => undefined);
       void ses.clearCache().catch(() => undefined);
@@ -1338,17 +1373,22 @@ export class GridManager {
     this.openMini(partition, false);
   }
 
-  private openMini(partition: string, incognito: boolean): BrowserWindow {
+  private openMini(partition: string, incognito: boolean, firstUrl?: string): BrowserWindow {
     const light = this.store.getState().theme === 'light';
     const win = openMiniWindow({
       partition,
       incognito,
       light,
+      firstUrl,
       home: incognito ? 'cybercore://incognito' : 'cybercore://newtab',
       toUrl: (text) => normalizeUrlInput(text, this.store.getState().searchEngine),
       errorScript: (host, reason) => loadErrorScript(host, reason, light),
-      openWindow: () => this.openSimpleWindow(),
-      openIncognito: () => this.openIncognitoWindow()
+      openWindow: (url) => {
+        if (incognito) this.openIncognitoWindow(url);
+        else this.openMini(partition, false, url);
+      },
+      openIncognito: (url) => this.openIncognitoWindow(url),
+      searchUrl: (text) => searchUrlFor(text, this.store.getState().searchEngine)
     });
     this.auxWindows.add(win);
     win.on('closed', () => this.auxWindows.delete(win));
@@ -1405,6 +1445,7 @@ export class GridManager {
 
     this.syncGeminiView();
 
+    let handleShown = false;
     // Visible tabs first, so the window never shows a gap while switching
     const ordered = [...this.slots.values()].sort(
       (a, b) => Number(Boolean(b.bounds?.visible)) - Number(Boolean(a.bounds?.visible))
@@ -1441,13 +1482,31 @@ export class GridManager {
       }
 
       this.attachChildViewSafe(view);
-      view.setBounds({
-        x: Math.round(b.x),
-        y: clampedY,
-        width: Math.round(b.width),
-        height: clampedH
-      });
+      const area = { x: Math.round(b.x), y: clampedY, width: Math.round(b.width), height: clampedH };
+      const split = this.splitForDevTools(slot, area);
+      view.setBounds(split ? split.page : area);
       view.setVisible(true);
+      if (split && slot.devView) {
+        this.attachChildViewSafe(slot.devView);
+        slot.devView.setBounds(split.tools);
+        slot.devView.setVisible(true);
+        const handle = this.ensureDevHandle();
+        this.attachChildViewSafe(handle);
+        handle.setBounds(split.handle);
+        handle.setVisible(true);
+        this.devSplitRight = area.x + area.width;
+        handleShown = true;
+      }
+    }
+    if (!handleShown && this.devHandle) this.detachChildViewSafe(this.devHandle);
+    // Docked developer tools follow their page: hidden whenever the page is
+    for (const slot of this.slots.values()) {
+      const devView = slot.devView;
+      if (!devView) continue;
+      const shown = slot.view && this.win.contentView.children.includes(slot.view) && slot.view.getVisible();
+      if (!shown || this.overlayActive || !this.splitForDevTools(slot, slot.view!.getBounds())) {
+        if (!shown || this.overlayActive) this.detachChildViewSafe(devView);
+      }
     }
   }
 
@@ -1579,6 +1638,19 @@ export class GridManager {
         if (!input.isAutoRepeat || k === 'tab') {
           this.win.webContents.send('ui:forwardKey', { key: input.key, ctrl, shift, alt });
         }
+      } else if (k === 'f12' || (ctrl && shift && !alt && /^[ijc]$/.test(k))) {
+        // Developer tools, the same keys as Chrome
+        event.preventDefault();
+        if (k === 'f12' || (k === 'i' && this.isSlotDevToolsOpen(slotId))) this.toggleSlotDevTools(slotId);
+        else if (!this.isSlotDevToolsOpen(slotId)) {
+          if (k === 'j') wc.once('devtools-opened', () => setTimeout(() => void wc.devToolsWebContents?.executeJavaScript("DevToolsAPI.showPanel('console')").catch(() => undefined), 300));
+          if (k === 'c') wc.once('devtools-opened', () => setTimeout(() => void wc.devToolsWebContents?.executeJavaScript("DevToolsAPI.enterInspectElementMode?.()").catch(() => undefined), 300));
+          this.openSlotDevTools(slotId);
+        } else (this.slots.get(slotId)?.devView?.webContents ?? wc.devToolsWebContents)?.focus();
+      } else if (ctrl && !shift && !alt && k === 'u') {
+        event.preventDefault();
+        const page = wc.getURL();
+        if (/^https?:/i.test(page)) void this.openLinkInNewTab(`view-source:${page}`);
       } else if (k === 'f5' || (ctrl && !alt && k === 'r')) {
         event.preventDefault();
         if (shift || ctrl && k === 'f5') wc.reloadIgnoringCache();
@@ -1668,48 +1740,18 @@ export class GridManager {
     });
 
     wc.on('context-menu', (_event, params) => {
-      const extItems = bridge.getContextMenuItems(wc, params);
-      const template: MenuItemConstructorOptions[] = [
-        { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-        { label: 'Reload', click: () => wc.reload() },
-        { type: 'separator' }
-      ];
-      if (/^https?:/i.test(params.linkURL)) {
-        template.push(
-          { label: 'Open Link in New Tab', click: () => void this.openLinkInNewTab(params.linkURL) },
-          { label: 'Copy Link Address', click: () => clipboard.writeText(params.linkURL) },
-          { type: 'separator' }
-        );
-      }
-      if (params.mediaType === 'image' && /^https?:|^data:/i.test(params.srcURL)) {
-        template.push(
-          { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
-          { label: 'Save Image', click: () => wc.downloadURL(params.srcURL) },
-          { type: 'separator' }
-        );
-      }
-      if (params.isEditable) {
-        template.push(
-          { role: 'cut' },
-          { role: 'copy' },
-          { role: 'paste' },
-          { role: 'selectAll' }
-        );
-      } else if (params.selectionText) {
-        template.push({ role: 'copy' });
-      }
-      if (extItems.length > 0) {
-        template.push({ type: 'separator' }, ...extItems.map((item) => ({
-          label: item.label,
-          type: item.type,
-          checked: item.checked,
-          enabled: item.enabled,
-          click: item.click
-        } as MenuItemConstructorOptions)));
-      }
-      const menu = Menu.buildFromTemplate(template);
-      menu.popup({ window: this.win });
+      const extItems = bridge.getContextMenuItems(wc, params).map(
+        (item) =>
+          ({
+            label: item.label,
+            type: item.type,
+            checked: item.checked,
+            enabled: item.enabled,
+            click: item.click
+          }) as MenuItemConstructorOptions
+      );
+      const template = buildPageMenu(wc, params, this.pageMenuHost(slotId, slot.partition), extItems);
+      Menu.buildFromTemplate(template).popup({ window: this.win });
     });
 
     wc.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
@@ -1955,12 +1997,140 @@ export class GridManager {
     }
   }
 
+  /** Docked developer tools are not reported by isDevToolsOpened(), so both kinds are checked here */
+  public isSlotDevToolsOpen(slotId: number): boolean {
+    const slot = this.slots.get(slotId);
+    const wc = slot?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return false;
+    return Boolean(slot.devView && !slot.devView.webContents.isDestroyed()) || wc.isDevToolsOpened();
+  }
+
+  public closeSlotDevTools(slotId: number): void {
+    const slot = this.slots.get(slotId);
+    if (!slot) return;
+    const devView = slot.devView;
+    if (devView) {
+      slot.devView = null;
+      this.detachChildViewSafe(devView);
+      if (!devView.webContents.isDestroyed()) devView.webContents.close();
+      this.afterDevToolsClosed(slotId);
+    }
+    const wc = slot.view?.webContents;
+    if (wc && !wc.isDestroyed() && wc.isDevToolsOpened()) wc.closeDevTools();
+    if (wc && !wc.isDestroyed()) wc.focus();
+  }
+
   public toggleSlotDevTools(slotId: number): void {
+    if (this.isSlotDevToolsOpen(slotId)) this.closeSlotDevTools(slotId);
+    else this.openSlotDevTools(slotId);
+  }
+
+  /** Width of docked developer tools, kept while the browser runs */
+  private devToolsWidth = 0;
+  /** Pane enlarged only to make room for developer tools; it goes back when they close */
+  private devZoomedSlot: number | null = null;
+  /** Thin bar between page and tools that can be dragged, like Chrome's */
+  private devHandle: WebContentsView | null = null;
+  private devDrag: NodeJS.Timeout | null = null;
+  private devSplitRight = 0;
+
+  private ensureDevHandle(): WebContentsView {
+    if (this.devHandle && !this.devHandle.webContents.isDestroyed()) return this.devHandle;
+    const handle = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, partition: 'px-dev-handle' } });
+    handle.setBackgroundColor('#3a3a3c');
+    let n = 0;
+    handle.webContents.on('page-title-updated', (_e, title) => {
+      if (title.startsWith('down')) {
+        if (this.devDrag) clearInterval(this.devDrag);
+        this.devDrag = setInterval(() => {
+          if (this.win.isDestroyed()) return;
+          const x = screen.getCursorScreenPoint().x - this.win.getContentBounds().x;
+          const next = Math.round(Math.min(this.devSplitRight - 320, Math.max(260, this.devSplitRight - x)));
+          if (next !== this.devToolsWidth) {
+            this.devToolsWidth = next;
+            this.syncAllViewVisibilityAndBounds();
+          }
+        }, 16);
+      } else if (this.devDrag) {
+        clearInterval(this.devDrag);
+        this.devDrag = null;
+      }
+    });
+    void handle.webContents.loadURL(
+      'data:text/html,' +
+        encodeURIComponent(
+          `<style>html,body{margin:0;height:100%;cursor:col-resize;background:#3a3a3c}body:hover{background:#4c8dff}</style><script>let n=0;addEventListener('pointerdown',e=>{document.body.setPointerCapture(e.pointerId);document.title='down'+(++n)});addEventListener('pointerup',()=>{document.title='up'+(++n)});addEventListener('lostpointercapture',()=>{document.title='up'+(++n)})</script>`
+        )
+    );
+    void n;
+    this.devHandle = handle;
+    return handle;
+  }
+
+  /**
+   * Developer tools open inside the window, to the right of the page, like Chrome.
+   * In a multi-tab layout the panes are too small for that, so there they get their own window.
+   */
+  public openSlotDevTools(slotId: number, separate = false): void {
     const slot = this.slots.get(slotId);
     if (!slot?.view || slot.view.webContents.isDestroyed()) return;
     const wc = slot.view.webContents;
-    if (wc.isDevToolsOpened()) wc.closeDevTools();
-    else wc.openDevTools({ mode: 'detach' });
+    if (this.isSlotDevToolsOpen(slotId)) {
+      if (!separate) {
+        (slot.devView?.webContents ?? wc.devToolsWebContents)?.focus();
+        return;
+      }
+      this.closeSlotDevTools(slotId);
+    }
+    if (separate) {
+      wc.openDevTools({ mode: 'detach', activate: true });
+      return;
+    }
+    // In a multi-tab layout the pane is enlarged first, so the tools have room beside it
+    const data = this.store.getState();
+    if (data.cols * data.rows > 1 && this.zoomedSlotId !== slotId) {
+      this.setZoomedSlot(slotId);
+      this.devZoomedSlot = slotId;
+      if (!this.win.isDestroyed()) this.win.webContents.send('ui:snapshotRefresh');
+    }
+    const devView = new WebContentsView();
+    devView.setBackgroundColor('#202124');
+    slot.devView = devView;
+    wc.setDevToolsWebContents(devView.webContents);
+    devView.webContents.once('destroyed', () => {
+      if (slot.devView === devView) {
+        slot.devView = null;
+        this.afterDevToolsClosed(slotId);
+      }
+    });
+    wc.openDevTools({ mode: 'detach', activate: true });
+    this.syncAllViewVisibilityAndBounds();
+    devView.webContents.focus();
+  }
+
+  private afterDevToolsClosed(slotId: number): void {
+    if (this.devZoomedSlot === slotId) {
+      this.devZoomedSlot = null;
+      if (this.zoomedSlotId === slotId) {
+        this.setZoomedSlot(null);
+        if (!this.win.isDestroyed()) this.win.webContents.send('ui:snapshotRefresh');
+      }
+    }
+    this.syncAllViewVisibilityAndBounds();
+  }
+
+  /** Splits a page's space between the page and its docked developer tools */
+  private splitForDevTools(slot: ManagedSlot, area: Electron.Rectangle): { page: Electron.Rectangle; handle: Electron.Rectangle; tools: Electron.Rectangle } | null {
+    const devView = slot.devView;
+    if (!devView || devView.webContents.isDestroyed()) return null;
+    if (!this.devToolsWidth) this.devToolsWidth = Math.round(Math.min(760, Math.max(420, area.width * 0.42)));
+    const tools = Math.min(this.devToolsWidth, Math.max(0, area.width - 320));
+    if (tools < 260) return null;
+    return {
+      page: { ...area, width: area.width - tools - 5 },
+      handle: { x: area.x + area.width - tools - 5, y: area.y, width: 5, height: area.height },
+      tools: { x: area.x + area.width - tools, y: area.y, width: tools, height: area.height }
+    };
   }
 
   public async translateSlot(slotId: number, targetLang = 'bn'): Promise<void> {

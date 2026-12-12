@@ -1,16 +1,21 @@
-import { BrowserWindow, clipboard, Menu, MenuItemConstructorOptions, WebContentsView } from 'electron';
+import { BrowserWindow, dialog, Menu, WebContentsView } from 'electron';
+import * as fs from 'fs';
+import { buildPageMenu } from './pageMenu';
 
 /** An extra browser window (New window / Incognito): tabs, address bar and page, without the main window's tools. */
 export interface MiniWindowOptions {
   partition: string;
   home: string;
+  /** Page to open first instead of the home page */
+  firstUrl?: string;
   incognito: boolean;
   light: boolean;
   /** Turns typed text into an address or a search */
   toUrl: (text: string) => string;
   errorScript: (host: string, reason: string) => string;
-  openWindow: () => void;
-  openIncognito: () => void;
+  openWindow: (url?: string) => void;
+  openIncognito: (url?: string) => void;
+  searchUrl: (text: string) => string;
 }
 
 interface MiniTab {
@@ -257,29 +262,23 @@ export function openMiniWindow(opts: MiniWindowOptions): BrowserWindow {
       };
     });
     wc.on('context-menu', (_e, params) => {
-      const items: MenuItemConstructorOptions[] = [
-        { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
-        { label: 'Reload', click: () => wc.reload() }
-      ];
-      if (/^https?:/i.test(params.linkURL)) {
-        items.push(
-          { type: 'separator' },
-          { label: 'Open Link in New Tab', click: () => addTab(params.linkURL, false) },
-          { label: 'Copy Link Address', click: () => clipboard.writeText(params.linkURL) }
-        );
-      }
-      if (params.mediaType === 'image' && /^https?:|^data:/i.test(params.srcURL)) {
-        items.push(
-          { type: 'separator' },
-          { label: 'Copy Image', click: () => wc.copyImageAt(params.x, params.y) },
-          { label: 'Save Image', click: () => wc.downloadURL(params.srcURL) }
-        );
-      }
-      if (params.isEditable) {
-        items.push({ type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
-      } else if (params.selectionText) items.push({ type: 'separator' }, { role: 'copy' });
-      Menu.buildFromTemplate(items).popup({ window: win });
+      const template = buildPageMenu(wc, params, {
+        window: win,
+        openInNewTab: (target) => addTab(target, target.startsWith('view-source:')),
+        openInNewWindow: (target) => opts.openWindow(target),
+        openInIncognito: (target) => opts.openIncognito(target),
+        searchUrl: opts.searchUrl,
+        translatePage: () => load(tab, `https://translate.google.com/translate?sl=auto&tl=bn&u=${encodeURIComponent(wc.getURL())}`),
+        screenshot: async () => {
+          const shot = await wc.capturePage();
+          const res = await dialog.showSaveDialog(win, {
+            defaultPath: `screenshot-${Date.now()}.png`,
+            filters: [{ name: 'PNG Image', extensions: ['png'] }]
+          });
+          if (!res.canceled && res.filePath) await fs.promises.writeFile(res.filePath, shot.toPNG()).catch(() => undefined);
+        }
+      });
+      Menu.buildFromTemplate(template).popup({ window: win });
     });
     wc.on('before-input-event', onKey);
     wc.on('render-process-gone', draw);
@@ -307,7 +306,7 @@ export function openMiniWindow(opts: MiniWindowOptions): BrowserWindow {
     else if (input.alt && key === 'home') load(active, opts.home);
     else if (key === 'f5' || (ctrl && key === 'r')) wc.reload();
     else if (key === 'f11') win.setFullScreen(!win.isFullScreen());
-    else if (key === 'f12') wc.toggleDevTools();
+    else if (key === 'f12' || (ctrl && input.shift && key === 'i')) wc.toggleDevTools();
     else if (ctrl && input.shift && key === 'n') opts.openIncognito();
     else if (ctrl && input.alt) return; // AltGr typing
     else if (ctrl && key === 'tab') {
@@ -321,6 +320,7 @@ export function openMiniWindow(opts: MiniWindowOptions): BrowserWindow {
       win.webContents.focus();
       bar('openFind()');
     } else if (ctrl && key === 'p') wc.print();
+    else if (ctrl && key === 'u' && /^https?:/i.test(wc.getURL())) addTab(`view-source:${wc.getURL()}`);
     else if (ctrl && (key === '=' || key === '+')) wc.setZoomFactor(Math.min(3, wc.getZoomFactor() + 0.1));
     else if (ctrl && key === '-') wc.setZoomFactor(Math.max(0.3, wc.getZoomFactor() - 0.1));
     else if (ctrl && key === '0') wc.setZoomFactor(1);
@@ -383,6 +383,6 @@ export function openMiniWindow(opts: MiniWindowOptions): BrowserWindow {
       focusUrl();
     })
     .catch(() => undefined);
-  addTab(opts.home);
+  addTab(opts.firstUrl || opts.home);
   return win;
 }

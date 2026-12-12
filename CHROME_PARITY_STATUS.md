@@ -91,3 +91,9 @@
 - **Pack Extension:** Exports a `.zip` package of an unpacked extension folder rather than generating Chrome Web Store-signed `.crx3` binaries.
 - **`BDT-Client-Finora` Live Login Check:** Folder was not present on disk during final verification (`release/win-unpacked` verified loading existing persisted MV3 extension background service worker and `cybercore://extensions` `Load unpacked` API routes).
 - **External Quota:** No runtime telemetry exists here for your external `1%` weekly quota metric.
+
+## v2.5.5
+- Right-click menu with our own icons: 20 page items (Chrome has ~12), link, image, video, input and selection menus, Copy link to highlight, clean links.
+- View page source (Ctrl+U) and Inspect work on every site; Developer tools submenu (Elements, Console, Sources, Network, Application, copy/save source, copy all links, clear site data).
+- Developer tools dock inside the window on the right, with a drag bar; in multi-tab view the pane is enlarged first.
+- Same menu in New window and Incognito.
