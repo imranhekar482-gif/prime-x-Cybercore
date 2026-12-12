@@ -97,3 +97,6 @@
 - View page source (Ctrl+U) and Inspect work on every site; Developer tools submenu (Elements, Console, Sources, Network, Application, copy/save source, copy all links, clear site data).
 - Developer tools dock inside the window on the right, with a drag bar; in multi-tab view the pane is enlarged first.
 - Same menu in New window and Incognito.
+
+## v2.5.6
+- Right-click: Open in reading mode, Create QR code for this page, Print selection.

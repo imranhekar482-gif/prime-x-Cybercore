@@ -1,7 +1,7 @@
 {
   "name": "prime-x-cybercore",
   "productName": "PRIME X CYBERCORE",
-  "version": "2.5.5",
+  "version": "2.5.6",
   "description": "PRIME X CYBERCORE™ — Chrome-Style Multi-Tab Browser with Full MV3 Extension Support (Max 15 Tabs)",
   "main": "dist/main/main.js",
   "scripts": {
@@ -26,8 +26,10 @@
   "author": "Prime-X-Cybercore™",
   "license": "MIT",
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "electron-chrome-extensions": "^4.10.0",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

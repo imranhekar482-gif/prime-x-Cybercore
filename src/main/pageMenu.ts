@@ -1,4 +1,5 @@
-import { app, clipboard, dialog, MenuItemConstructorOptions, WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, MenuItemConstructorOptions, WebContents } from 'electron';
+import QRCode from 'qrcode';
 import { menuIcon, type MenuIconName } from './menuIcons';
 
 /** What the page menu needs from the browser around the page */
@@ -48,7 +49,7 @@ function fileNameFor(title: string): string {
 const ICON_FOR: Array<[RegExp, MenuIconName]> = [
   [/^Back$/, 'back'], [/^Forward$/, 'forward'], [/^Reload$/, 'reload'], [/^Hard reload/, 'reload'],
   [/^Ask Gemini/, 'spark'], [/^Save as…|^Save link|^Save (image|video|audio)/, 'download'], [/^Print/, 'print'],
-  [/^Save as PDF/, 'pdf'], [/^Take screenshot/, 'camera'], [/^Translate/, 'translate'], [/Google Lens/, 'lens'],
+  [/^Save as PDF/, 'pdf'], [/^Take screenshot/, 'camera'], [/^Open in reading mode/, 'text'], [/^Create QR/, 'qr'], [/^Print selection/, 'print'], [/^Translate/, 'translate'], [/Google Lens/, 'lens'],
   [/^Copy (page address|link address|clean)/, 'link'], [/^Copy (image address|video address|audio address)/, 'link'],
   [/^Copy image$/, 'image'], [/^Copy page title|^Copy link text/, 'text'], [/^Copy$/, 'copy'],
   [/^Mute/, 'mute'], [/^Unmute/, 'sound'], [/^Zoom/, 'zoom'], [/^View (page|frame) source/, 'code'],
@@ -74,6 +75,53 @@ function withIcons(items: MenuItemConstructorOptions[]): MenuItemConstructorOpti
     return next;
   });
 }
+
+const esc = (t: string): string => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
+
+/** A small window with a QR code for the page, so a phone can open it */
+async function showQr(url: string, parent: BrowserWindow): Promise<void> {
+  const img = await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: 'M' });
+  const w = new BrowserWindow({
+    parent, width: 380, height: 500, resizable: false, minimizable: false, maximizable: false,
+    title: 'QR code for this page', backgroundColor: '#1f1f23', autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, partition: 'px-qr' }
+  });
+  const html = `<!doctype html><meta charset=utf-8><title>QR code for this page</title><style>body{margin:0;font:13px system-ui;background:#1f1f23;color:#ddd;text-align:center;padding:18px}img{width:300px;height:300px;border-radius:14px;background:#fff}p{word-break:break-all;color:#aaa;margin:12px 6px}a{display:inline-block;margin-top:6px;padding:9px 22px;border-radius:20px;background:#4c8dff;color:#fff;text-decoration:none}</style><img src="${img}"><p>${esc(url)}</p><a href="${img}" download="qr-code.png">Download</a>`;
+  void w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+}
+
+/** Prints only the selected part of a page */
+async function printSelection(wc: WebContents): Promise<void> {
+  const html: string = await wc
+    .executeJavaScript(`(()=>{const s=getSelection();if(!s||!s.rangeCount)return '';const d=document.createElement('div');for(let i=0;i<s.rangeCount;i++)d.appendChild(s.getRangeAt(i).cloneContents());return d.innerHTML})()`)
+    .catch(() => '');
+  if (!html) return;
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false, partition: 'px-print' } });
+  await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><meta charset=utf-8><base href="${esc(wc.getURL())}"><style>body{font:15px/1.6 system-ui;margin:24px}img{max-width:100%}</style>${html}`));
+  w.webContents.print({}, () => { if (!w.isDestroyed()) w.destroy(); });
+}
+
+/** Reading mode: shows the page's main text cleanly on top of the page; Esc or × closes it */
+const READING_MODE = `(()=>{
+  const old=document.getElementById('__px_reader');if(old){old.remove();document.documentElement.style.overflow='';return;}
+  const cands=[...document.querySelectorAll('article,main,[role=main],.post,.article,.entry-content,#content,.content')];
+  let best=null,score=0;
+  for(const el of cands.length?cands:[document.body]){const n=[...el.querySelectorAll('p')].reduce((a,p)=>a+p.innerText.length,0);if(n>score){score=n;best=el;}}
+  if(!best||score<200){const ps=[...document.querySelectorAll('p')];const m=new Map();ps.forEach(p=>{const k=p.parentElement;m.set(k,(m.get(k)||0)+p.innerText.length)});for(const [k,v] of m)if(v>score){score=v;best=k;}}
+  best=best||document.body;
+  const box=document.createElement('div');box.id='__px_reader';
+  const c=best.cloneNode(true);
+  c.querySelectorAll('script,style,noscript,iframe,nav,aside,footer,header,form,button,input,svg,video,[aria-hidden=true],.ad,.ads,[class*=advert],[id*=ad-]').forEach(e=>e.remove());
+  c.querySelectorAll('*').forEach(e=>{e.removeAttribute('style');e.removeAttribute('class')});
+  const h=document.createElement('h1');h.textContent=document.title;
+  const x=document.createElement('button');x.textContent='×';x.title='Close reading mode (Esc)';
+  const st=document.createElement('style');
+  st.textContent='#__px_reader{position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#f7f3ea;color:#222;font:19px/1.75 Georgia,serif;padding:48px 0}#__px_reader>.in{max-width:720px;margin:0 auto;padding:0 28px}#__px_reader h1{font:700 32px/1.25 system-ui;margin:0 0 24px}#__px_reader img{max-width:100%;height:auto;border-radius:8px}#__px_reader a{color:#1a5fd0}#__px_reader>button{position:fixed;top:14px;right:20px;width:38px;height:38px;border-radius:50%;border:0;background:#222;color:#fff;font-size:22px;cursor:pointer}@media(prefers-color-scheme:dark){#__px_reader{background:#1d1d20;color:#ddd}#__px_reader a{color:#8ab4ff}#__px_reader>button{background:#eee;color:#111}}';
+  const inner=document.createElement('div');inner.className='in';inner.append(h,c);
+  box.append(st,x,inner);document.documentElement.append(box);document.documentElement.style.overflow='hidden';
+  const close=()=>{box.remove();document.documentElement.style.overflow='';removeEventListener('keydown',k,true)};
+  const k=e=>{if(e.key==='Escape')close()};x.onclick=close;addEventListener('keydown',k,true);
+})()`;
 
 /** Opens developer tools on one panel */
 function openPanel(wc: WebContents, panel: string, host: PageMenuHost): void {
@@ -171,6 +219,7 @@ export function buildPageMenu(
           host.openInNewTab(`https://translate.google.com/?sl=auto&tl=bn&op=translate&text=${encodeURIComponent(selection.slice(0, 4000))}`)
       }
     );
+    items.push({ label: 'Print selection…', click: () => void printSelection(wc) });
     if (/^\S+\.\S{2,}$/.test(selection) && !/\s/.test(selection)) {
       const url = /^https?:\/\//i.test(selection) ? selection : `https://${selection}`;
       items.push({ label: `Go to ${clip(selection, 30)}`, click: () => host.openInNewTab(url) });
@@ -291,6 +340,8 @@ export function buildPageMenu(
         }
       },
       { label: 'Take screenshot', click: () => host.screenshot() },
+      { label: 'Open in reading mode', accelerator: 'Alt+Shift+R', registerAccelerator: false, enabled: isWebPage, click: () => void wc.executeJavaScript(READING_MODE).catch(() => undefined) },
+      { label: 'Create QR code for this page', enabled: isWebPage, click: () => void showQr(pageUrl, host.window).catch(() => undefined) },
       { label: 'Translate page to Bangla', enabled: isWebPage, click: () => host.translatePage() },
       {
         label: 'Search this page with Google Lens',

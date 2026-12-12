@@ -29,10 +29,10 @@ let boundsRafPending = false;
 let modalOpen = false;
 let geminiPanelOpen = false;
 let currentSidePanelMode: SidePanelMode = 'gemini';
-let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.5' };
+let latestUpdateStatus: UpdateStatusPayload = { state: 'idle', currentVersion: '2.5.6' };
 
 function formatDisplayVersion(raw?: string): string {
-  const clean = (raw || '2.5.5').trim();
+  const clean = (raw || '2.5.6').trim();
   const match = clean.match(/^(\d+\.\d+)\.0$/);
   return match ? match[1] : clean;
 }
