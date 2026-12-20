@@ -182,6 +182,13 @@ export interface SidePanelBoundsPayload {
   visible: boolean;
 }
 
+export interface GoogleAccountInfo {
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  authUser: number;
+}
+
 export interface AppConfigSnapshot {
   theme: ThemeMode;
   accentColor: string;
@@ -213,6 +220,8 @@ export interface AppConfigSnapshot {
   isMaximized: boolean;
   maxSlots: number;
   appVersion: string;
+  googleAccounts?: GoogleAccountInfo[];
+  activeGoogleEmail?: string;
 }
 
 export interface ChromeLauncherOptions {

@@ -6,6 +6,7 @@ import * as path from 'path';
 import {
   DownloadEntry,
   ExtensionRecord,
+  GoogleAccountInfo,
   ProxyConfig,
   SearchEngineId,
   SessionMode,
@@ -25,6 +26,31 @@ import {
   renderSettingsAboutHtml
 } from './chromePages';
 import { GithubVaultService } from './githubVault';
+
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
+const FIREFOX_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0';
+
+function isGoogleAuthHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === 'accounts.google.com' ||
+    h.endsWith('.accounts.google.com') ||
+    h === 'accounts.youtube.com' ||
+    h === 'signin.google.com' ||
+    h === 'myaccount.google.com'
+  );
+}
+
+function parseUrlHost(rawUrl: string | undefined): string {
+  if (!rawUrl) return '';
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return '';
+  }
+}
 
 interface UpdaterBridge {
   getStatus: () => {
@@ -170,6 +196,9 @@ export class GridManager {
   private cyberProtocolSessions = new WeakSet<Electron.Session>();
   private cleanHeaderSessions = new WeakSet<Electron.Session>();
   private uaSwitchHookAttached = false;
+  private sessionGoogleAccounts = new WeakMap<Electron.Session, GoogleAccountInfo[]>();
+  private activeGoogleEmail = new WeakMap<Electron.Session, string>();
+  private googleRefreshTimers = new WeakMap<Electron.Session, NodeJS.Timeout>();
   private geminiView: WebContentsView | null = null;
   private geminiPartition: string | null = null;
   private geminiBounds: SidePanelBoundsPayload | null = null;
@@ -276,48 +305,25 @@ export class GridManager {
       return Object.keys(headers).some((k) => k.toLowerCase() === lower);
     };
 
-    const isGoogleAuthHost = (host: string): boolean => {
-      const h = host.toLowerCase();
-      return (
-        h === 'accounts.google.com' ||
-        h.endsWith('.accounts.google.com') ||
-        h === 'accounts.youtube.com' ||
-        h === 'signin.google.com' ||
-        h === 'myaccount.google.com'
-      );
-    };
-
-    const parseHost = (rawUrl: string | undefined): string => {
-      if (!rawUrl) return '';
-      try {
-        return new URL(rawUrl).hostname;
-      } catch {
-        return '';
-      }
-    };
-
-    const CHROME_UA =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
-    const FIREFOX_UA =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0';
-
     if (!this.uaSwitchHookAttached) {
       this.uaSwitchHookAttached = true;
       app.on('web-contents-created', (_event, wc) => {
         if (!wc.session || !this.cleanHeaderSessions.has(wc.session)) return;
         wc.on('did-start-navigation', (_e, navUrl, _inPlace, isMainFrame) => {
           if (!isMainFrame) return;
-          const host = parseHost(navUrl);
+          const host = parseUrlHost(navUrl);
           if (!host) return;
-          wc.session.setUserAgent(isGoogleAuthHost(host) ? FIREFOX_UA : CHROME_UA);
+          const isAuth = isGoogleAuthHost(host);
+          wc.session.setUserAgent(isAuth ? FIREFOX_UA : CHROME_UA);
+          app.userAgentFallback = isAuth ? FIREFOX_UA : CHROME_UA;
         });
       });
     }
 
     ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
       const headers = { ...details.requestHeaders };
-      const reqHost = parseHost(details.url);
-      const refHost = parseHost(details.referrer);
+      const reqHost = parseUrlHost(details.url);
+      const refHost = parseUrlHost(details.referrer);
 
       if (isGoogleAuthHost(reqHost) || isGoogleAuthHost(refHost)) {
         for (const k of Object.keys(headers)) {
@@ -325,17 +331,9 @@ export class GridManager {
             delete headers[k];
           }
         }
-        setHeader(
-          headers,
-          'User-Agent',
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0'
-        );
+        setHeader(headers, 'User-Agent', FIREFOX_UA);
       } else {
-        setHeader(
-          headers,
-          'User-Agent',
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
-        );
+        setHeader(headers, 'User-Agent', CHROME_UA);
         if (hasHeader(headers, 'Sec-CH-UA')) {
           setHeader(headers, 'Sec-CH-UA', '"Not:A-Brand";v="99", "Google Chrome";v="144", "Chromium";v="144"');
         }
@@ -1075,6 +1073,112 @@ export class GridManager {
     }
   }
 
+  public getActiveGoogleAccounts(): { accounts: GoogleAccountInfo[]; activeEmail: string } {
+    const ses = this.activeSession();
+    const accounts = this.sessionGoogleAccounts.get(ses) || [];
+    const storedActive = this.activeGoogleEmail.get(ses) || '';
+    const activeEmail =
+      accounts.find((a) => a.email.toLowerCase() === storedActive.toLowerCase())?.email ||
+      accounts[0]?.email ||
+      '';
+    return { accounts, activeEmail };
+  }
+
+  public async switchGoogleAccount(email: string): Promise<void> {
+    const ses = this.activeSession();
+    const accounts = this.sessionGoogleAccounts.get(ses) || [];
+    const match = accounts.find((a) => a.email.toLowerCase() === email.toLowerCase());
+    if (match) {
+      this.activeGoogleEmail.set(ses, match.email);
+      if (!this.win.isDestroyed()) {
+        this.win.webContents.send('ui:snapshotRefresh');
+      }
+      const slotId = this.store.getState().selectedSlotId || 1;
+      const curUrl = this.slots.get(slotId)?.state.url || '';
+      if (/^https?:\/\/([^/]+\.)?(google\.com|youtube\.com)/i.test(curUrl)) {
+        try {
+          const u = new URL(curUrl);
+          u.searchParams.set('authuser', String(match.authUser));
+          await this.navigateSlot(slotId, u.toString());
+        } catch {
+          // Ignore URL update errors
+        }
+      }
+    }
+  }
+
+  public scheduleGoogleAccountRefresh(ses: Electron.Session, delayMs = 450): void {
+    const existing = this.googleRefreshTimers.get(ses);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.googleRefreshTimers.delete(ses);
+      void this.refreshGoogleAccountsForSession(ses);
+    }, delayMs);
+    this.googleRefreshTimers.set(ses, timer);
+  }
+
+  private async refreshGoogleAccountsForSession(ses: Electron.Session): Promise<void> {
+    try {
+      const sidCookies = await ses.cookies.get({ domain: 'google.com', name: 'SID' });
+      let nextAccounts: GoogleAccountInfo[] = [];
+
+      if (sidCookies.length > 0) {
+        const res = await ses.fetch(
+          'https://accounts.google.com/ListAccounts?gpsia=1&source=ogb&mo=1&origin=https://www.google.com',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': CHROME_UA
+            }
+          }
+        );
+        if (res.ok) {
+          const rawText = await res.text();
+          const cleaned = rawText.replace(/^\)\]\}'\s*\n?/, '').trim();
+          const parsed = JSON.parse(cleaned);
+          const list = Array.isArray(parsed?.[1]) ? parsed[1] : [];
+          for (let i = 0; i < list.length; i++) {
+            const entry = list[i];
+            if (!Array.isArray(entry)) continue;
+            const name = typeof entry[2] === 'string' ? entry[2].trim() : '';
+            const email = typeof entry[3] === 'string' ? entry[3].trim() : '';
+            const avatarUrl = typeof entry[4] === 'string' && /^https?:\/\//i.test(entry[4]) ? entry[4] : undefined;
+            const isSignedIn = entry[5] !== 0;
+            if (email && isSignedIn) {
+              nextAccounts.push({
+                email,
+                name: name || email.split('@')[0] || 'User',
+                avatarUrl,
+                authUser: nextAccounts.length
+              });
+            }
+          }
+        }
+      }
+
+      const prev = this.sessionGoogleAccounts.get(ses) || [];
+      const prevKey = prev.map((a) => `${a.email}:${a.name}:${a.avatarUrl || ''}`).join('|');
+      const nextKey = nextAccounts.map((a) => `${a.email}:${a.name}:${a.avatarUrl || ''}`).join('|');
+      this.sessionGoogleAccounts.set(ses, nextAccounts);
+
+      if (nextAccounts.length === 0) {
+        this.activeGoogleEmail.delete(ses);
+      } else {
+        const curActive = this.activeGoogleEmail.get(ses);
+        if (!curActive || !nextAccounts.some((a) => a.email.toLowerCase() === curActive.toLowerCase())) {
+          this.activeGoogleEmail.set(ses, nextAccounts[0].email);
+        }
+      }
+
+      if (prevKey !== nextKey && ses === this.activeSession() && !this.win.isDestroyed()) {
+        this.win.webContents.send('ui:snapshotRefresh');
+      }
+    } catch {
+      // Ignore transient network errors during account check
+    }
+  }
+
   private attachProxyLoginHandler(): void {
     if (this.loginHandlerAttached) return;
     this.loginHandlerAttached = true;
@@ -1747,6 +1851,7 @@ export class GridManager {
 
     const wc = view.webContents;
     bridge.addTab(wc, this.win);
+    this.scheduleGoogleAccountRefresh(ses, 700);
 
     // Browser shortcuts must work while a page has keyboard focus, so hand them to the shell
     wc.on('before-input-event', (event, input) => {
@@ -1811,17 +1916,22 @@ export class GridManager {
 
     // Preserve session context for OAuth/2FA/blank popups inside the same partition
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (/^https?:\/\//i.test(url)) {
+      if (/^https?:\/\//i.test(url) || url === 'about:blank') {
         const wantsTab = disposition === 'foreground-tab' || disposition === 'background-tab';
         // With a shared session a "new tab" link is a real tab. Isolated tabs have separate logins,
         // so there the link opens in a window that keeps this tab's login.
         if (
           wantsTab &&
+          /^https?:\/\//i.test(url) &&
           this.getSessionMode() === 'shared' &&
           this.store.getState().openTabIds.length < MAX_SLOTS
         ) {
           void this.openLinkInNewTab(url);
           return { action: 'deny' };
+        }
+        if (isGoogleAuthHost(parseUrlHost(url)) || url === 'about:blank') {
+          ses.setUserAgent(FIREFOX_UA);
+          app.userAgentFallback = FIREFOX_UA;
         }
         return {
           action: 'allow',
@@ -1845,6 +1955,11 @@ export class GridManager {
     wc.on('did-create-window', (childWin) => {
       bridge.addTab(childWin.webContents, childWin);
       const cwc = childWin.webContents;
+      childWin.on('closed', () => {
+        ses.setUserAgent(CHROME_UA);
+        app.userAgentFallback = CHROME_UA;
+        this.scheduleGoogleAccountRefresh(ses, 250);
+      });
       cwc.on('before-input-event', (event, input) => {
         if (input.type !== 'keyDown') return;
         const ctrl = input.control || input.meta;
@@ -1893,6 +2008,10 @@ export class GridManager {
       slot.state.canGoBack = wc.navigationHistory.canGoBack();
       slot.state.canGoForward = wc.navigationHistory.canGoForward();
       this.emitSlotUpdate(slotId);
+      const curHost = parseUrlHost(wc.getURL());
+      if (/(^|\.)(google\.com|youtube\.com|gmail\.com)$/i.test(curHost)) {
+        this.scheduleGoogleAccountRefresh(ses, 400);
+      }
     };
 
     wc.on('did-finish-load', markLoaded);

@@ -48,6 +48,7 @@ function resolveChromeLauncherScript(): string {
 function buildSnapshot(): AppConfigSnapshot {
   const data = store.getState();
   const visibleCount = Math.min(MAX_SLOTS, Math.max(1, data.cols * data.rows));
+  const googleAcctState = gridManager.getActiveGoogleAccounts();
   return {
     theme: data.theme,
     accentColor: data.accentColor,
@@ -78,7 +79,9 @@ function buildSnapshot(): AppConfigSnapshot {
     slots: gridManager.getAllSlotStates(Math.max(visibleCount, MAX_SLOTS)),
     isMaximized: mainWindow ? mainWindow.isMaximized() : false,
     maxSlots: MAX_SLOTS,
-    appVersion: app.getVersion()
+    appVersion: app.getVersion(),
+    googleAccounts: googleAcctState.accounts,
+    activeGoogleEmail: googleAcctState.activeEmail
   };
 }
 
@@ -192,6 +195,9 @@ function registerCoreIpcHandlers(): void {
     } else if (cmd === 'navigate' && typeof arg === 'string') {
       floatingPopup.close();
       await gridManager.navigateSlot(slotId, arg);
+    } else if (cmd === 'switchAccount' && typeof arg === 'string') {
+      await gridManager.switchGoogleAccount(arg);
+      floatingPopup.open('account');
     } else if (cmd === 'toggleSession') {
       const next = gridManager.getSessionMode() === 'shared' ? 'isolated' : 'shared';
       await gridManager.setSessionMode(next);

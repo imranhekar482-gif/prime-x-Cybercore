@@ -623,6 +623,30 @@ function updateGlobalHeaderUI(): void {
   updateBookmarkStar();
   renderBookmarksBar();
 
+  const googleAccounts = state.googleAccounts || [];
+  const activeAcct =
+    googleAccounts.find((a) => a.email.toLowerCase() === (state.activeGoogleEmail || '').toLowerCase()) ||
+    googleAccounts[0] ||
+    null;
+  if (activeAcct) {
+    const initial = (activeAcct.name || activeAcct.email || 'U').charAt(0).toUpperCase();
+    accountQuickBtn.title = `${activeAcct.name} (${activeAcct.email})`;
+    accountQuickBtn.setAttribute('aria-label', `${activeAcct.name} (${activeAcct.email})`);
+    if (activeAcct.avatarUrl) {
+      accountQuickBtn.innerHTML = `<img src="${escapeHtml(activeAcct.avatarUrl)}" alt="${escapeHtml(initial)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;" />`;
+      accountQuickBtn.style.padding = '0';
+      accountQuickBtn.style.overflow = 'hidden';
+    } else {
+      accountQuickBtn.textContent = initial;
+      accountQuickBtn.style.padding = '';
+    }
+  } else {
+    accountQuickBtn.textContent = 'P';
+    accountQuickBtn.style.padding = '';
+    accountQuickBtn.title = 'Guest — Sign in to Google';
+    accountQuickBtn.setAttribute('aria-label', 'Guest — Sign in to Google');
+  }
+
   if (state.zoomedSlotId !== null) {
     zoomBanner.classList.remove('hidden');
     zoomBannerText.textContent = `Fullscreen: Tab #${state.zoomedSlotId} (All other tabs continue running)`;

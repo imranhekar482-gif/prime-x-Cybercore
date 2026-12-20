@@ -182,7 +182,9 @@ export class FloatingPopupController {
           ? { width: 344, height: 472 }
           : kind === 'extensions'
             ? { width: 326, height: 340 }
-            : { width: 332, height: 392 };
+            : kind === 'account'
+              ? { width: 336, height: Math.min(540, 380 + Math.max(0, this.gridManager.getActiveGoogleAccounts().accounts.length) * 46) }
+              : { width: 332, height: 392 };
 
     const winBounds = this.parentWin.getBounds();
     const display = screen.getDisplayMatching(winBounds);
@@ -559,15 +561,69 @@ export class FloatingPopupController {
     }
 
     if (kind === 'account') {
+      const escHtml = (v: string): string =>
+        String(v || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      const { accounts, activeEmail } = this.gridManager.getActiveGoogleAccounts();
+      const active =
+        accounts.find((a) => a.email.toLowerCase() === activeEmail.toLowerCase()) || accounts[0] || null;
+
+      if (!active) {
+        return `${commonHead}
+          <div class="scroll-body acct-card">
+            <div style="font-size:11.5px;color:${pal.muted};">${isIsolated ? `Isolated Tab #${data.selectedSlotId} Session` : 'Shared Browser Session'}</div>
+            <div class="acct-av">P</div>
+            <div style="font-size:17px;font-weight:600;">Guest</div>
+            <div style="font-size:12px;color:${pal.muted};margin-top:-6px;">Not signed in to Google</div>
+            <button class="acct-manage" onclick="act('navigate', 'https://accounts.google.com/ServiceLogin')">Sign in with Google</button>
+            <div class="group-card" style="width:100%;">
+              <button class="row-btn" onclick="act('toggleSession')"><span>Session: ${isIsolated ? 'Isolated Per-Tab' : 'Shared Login'}</span><span class="row-hint">Switch</span></button>
+            </div>
+            <div style="font-size:11px;color:${pal.muted};display:flex;gap:10px;">
+              <span style="cursor:pointer" onclick="act('navigate', 'https://policies.google.com/privacy')">Privacy Policy</span>
+              <span>•</span>
+              <span style="cursor:pointer" onclick="act('navigate', 'https://policies.google.com/terms')">Terms of Service</span>
+            </div>
+          </div>
+        ${commonScript}`;
+      }
+
+      const initial = escHtml((active.name || active.email || 'U').charAt(0).toUpperCase());
+      const avatarHtml = active.avatarUrl
+        ? `<div class="acct-av" style="overflow:hidden;padding:0;"><img src="${escHtml(active.avatarUrl)}" alt="${initial}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" /></div>`
+        : `<div class="acct-av">${initial}</div>`;
+      const switcherRows = accounts
+        .map((acct) => {
+          const isCurrent = acct.email.toLowerCase() === active.email.toLowerCase();
+          const acctInit = escHtml((acct.name || acct.email || 'U').charAt(0).toUpperCase());
+          const miniAv = acct.avatarUrl
+            ? `<img src="${escHtml(acct.avatarUrl)}" alt="${acctInit}" style="width:24px;height:24px;border-radius:50%;object-fit:cover;flex-shrink:0;" />`
+            : `<span style="width:24px;height:24px;border-radius:50%;background:${pal.accent};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex-shrink:0;">${acctInit}</span>`;
+          return `<button class="row-btn" onclick="act('switchAccount', '${escHtml(acct.email)}')" style="gap:10px;">
+            ${miniAv}
+            <span style="flex:1;min-width:0;text-align:left;">
+              <span style="display:block;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(acct.name)}</span>
+              <span style="display:block;font-size:11px;color:${pal.muted};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(acct.email)}</span>
+            </span>
+            <span class="row-hint">${isCurrent ? '✓ Active' : 'Switch'}</span>
+          </button>`;
+        })
+        .join('');
+
       return `${commonHead}
         <div class="scroll-body acct-card">
           <div style="font-size:11.5px;color:${pal.muted};">${isIsolated ? `Isolated Tab #${data.selectedSlotId} Session` : 'Shared Browser Session'}</div>
-          <div class="acct-av">P</div>
-          <div style="font-size:17px;font-weight:600;">Hi, Prime User!</div>
-          <button class="acct-manage" onclick="act('navigate', 'https://myaccount.google.com')">Manage your Google Account</button>
+          ${avatarHtml}
+          <div style="font-size:16.5px;font-weight:600;">${escHtml(active.name)}</div>
+          <div style="font-size:12px;color:${pal.muted};margin-top:-7px;">${escHtml(active.email)}</div>
+          <button class="acct-manage" onclick="act('navigate', 'https://myaccount.google.com/?authuser=${active.authUser}')">Manage your Google Account</button>
           <div class="group-card" style="width:100%;">
+            ${switcherRows}
             <button class="row-btn" onclick="act('navigate', 'https://accounts.google.com/AddSession')"><span>+ Add another account</span></button>
-            <button class="row-btn" onclick="act('navigate', 'https://one.google.com/about')"><span>Get a Google One plan</span></button>
             <button class="row-btn" onclick="act('toggleSession')"><span>Session: ${isIsolated ? 'Isolated Per-Tab' : 'Shared Login'}</span><span class="row-hint">Switch</span></button>
             <button class="row-btn" onclick="act('navigate', 'https://accounts.google.com/Logout')"><span>Sign out of all accounts</span></button>
           </div>
