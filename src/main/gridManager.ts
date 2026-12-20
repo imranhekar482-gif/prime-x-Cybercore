@@ -169,6 +169,7 @@ export class GridManager {
   private sessionExtensionsLoaded = new WeakMap<Electron.Session, Set<string>>();
   private cyberProtocolSessions = new WeakSet<Electron.Session>();
   private cleanHeaderSessions = new WeakSet<Electron.Session>();
+  private uaSwitchHookAttached = false;
   private geminiView: WebContentsView | null = null;
   private geminiPartition: string | null = null;
   private geminiBounds: SidePanelBoundsPayload | null = null;
@@ -275,28 +276,82 @@ export class GridManager {
       return Object.keys(headers).some((k) => k.toLowerCase() === lower);
     };
 
+    const isGoogleAuthHost = (host: string): boolean => {
+      const h = host.toLowerCase();
+      return (
+        h === 'accounts.google.com' ||
+        h.endsWith('.accounts.google.com') ||
+        h === 'accounts.youtube.com' ||
+        h === 'signin.google.com' ||
+        h === 'myaccount.google.com'
+      );
+    };
+
+    const parseHost = (rawUrl: string | undefined): string => {
+      if (!rawUrl) return '';
+      try {
+        return new URL(rawUrl).hostname;
+      } catch {
+        return '';
+      }
+    };
+
+    const CHROME_UA =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
+    const FIREFOX_UA =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0';
+
+    if (!this.uaSwitchHookAttached) {
+      this.uaSwitchHookAttached = true;
+      app.on('web-contents-created', (_event, wc) => {
+        if (!wc.session || !this.cleanHeaderSessions.has(wc.session)) return;
+        wc.on('did-start-navigation', (_e, navUrl, _inPlace, isMainFrame) => {
+          if (!isMainFrame) return;
+          const host = parseHost(navUrl);
+          if (!host) return;
+          wc.session.setUserAgent(isGoogleAuthHost(host) ? FIREFOX_UA : CHROME_UA);
+        });
+      });
+    }
+
     ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
       const headers = { ...details.requestHeaders };
-      setHeader(
-        headers,
-        'User-Agent',
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
-      );
-      if (hasHeader(headers, 'Sec-CH-UA')) {
-        setHeader(headers, 'Sec-CH-UA', '"Not:A-Brand";v="99", "Google Chrome";v="144", "Chromium";v="144"');
-      }
-      if (hasHeader(headers, 'Sec-CH-UA-Full-Version-List')) {
+      const reqHost = parseHost(details.url);
+      const refHost = parseHost(details.referrer);
+
+      if (isGoogleAuthHost(reqHost) || isGoogleAuthHost(refHost)) {
+        for (const k of Object.keys(headers)) {
+          if (k.toLowerCase().startsWith('sec-ch-ua')) {
+            delete headers[k];
+          }
+        }
         setHeader(
           headers,
-          'Sec-CH-UA-Full-Version-List',
-          '"Not:A-Brand";v="99.0.0.0", "Google Chrome";v="144.0.0.0", "Chromium";v="144.0.0.0"'
+          'User-Agent',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0'
         );
-      }
-      if (hasHeader(headers, 'Sec-CH-UA-Mobile')) {
-        setHeader(headers, 'Sec-CH-UA-Mobile', '?0');
-      }
-      if (hasHeader(headers, 'Sec-CH-UA-Platform')) {
-        setHeader(headers, 'Sec-CH-UA-Platform', '"Windows"');
+      } else {
+        setHeader(
+          headers,
+          'User-Agent',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
+        );
+        if (hasHeader(headers, 'Sec-CH-UA')) {
+          setHeader(headers, 'Sec-CH-UA', '"Not:A-Brand";v="99", "Google Chrome";v="144", "Chromium";v="144"');
+        }
+        if (hasHeader(headers, 'Sec-CH-UA-Full-Version-List')) {
+          setHeader(
+            headers,
+            'Sec-CH-UA-Full-Version-List',
+            '"Not:A-Brand";v="99.0.0.0", "Google Chrome";v="144.0.0.0", "Chromium";v="144.0.0.0"'
+          );
+        }
+        if (hasHeader(headers, 'Sec-CH-UA-Mobile')) {
+          setHeader(headers, 'Sec-CH-UA-Mobile', '?0');
+        }
+        if (hasHeader(headers, 'Sec-CH-UA-Platform')) {
+          setHeader(headers, 'Sec-CH-UA-Platform', '"Windows"');
+        }
       }
       deleteHeader(headers, 'X-Requested-With');
       callback({ requestHeaders: headers });

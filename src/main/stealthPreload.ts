@@ -1,6 +1,27 @@
 import { webFrame } from 'electron';
 
-const patchScript = `(() => {
+const googleAuthPatchScript = `(() => {
+  try {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+    Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true });
+    Object.defineProperty(window, 'chrome', { get: () => undefined, configurable: true });
+    if (window.PublicKeyCredential) {
+      PublicKeyCredential.isConditionalMediationAvailable = async () => false;
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => false;
+    }
+    if (navigator.credentials && typeof navigator.credentials.get === 'function') {
+      const origGet = navigator.credentials.get.bind(navigator.credentials);
+      navigator.credentials.get = function (options) {
+        if (options && options.publicKey) {
+          return Promise.reject(new DOMException('Passkey disabled', 'NotAllowedError'));
+        }
+        return origGet(options);
+      };
+    }
+  } catch {}
+})();`;
+
+const chromePatchScript = `(() => {
   try {
     if (navigator.webdriver) {
       Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
@@ -40,9 +61,21 @@ const patchScript = `(() => {
   } catch {}
 })();`;
 
+function isGoogleAuthHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === 'accounts.google.com' ||
+    h.endsWith('.accounts.google.com') ||
+    h === 'accounts.youtube.com' ||
+    h === 'signin.google.com' ||
+    h === 'myaccount.google.com'
+  );
+}
+
 try {
   if (location.protocol === 'http:' || location.protocol === 'https:') {
-    void webFrame.executeJavaScript(patchScript, true).catch(() => undefined);
+    const script = isGoogleAuthHost(location.hostname) ? googleAuthPatchScript : chromePatchScript;
+    void webFrame.executeJavaScript(script, true).catch(() => undefined);
   }
 } catch {
   // Ignore
