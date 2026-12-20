@@ -168,6 +168,7 @@ export class GridManager {
   private extensionBridges = new Map<Electron.Session, ElectronChromeExtensions>();
   private sessionExtensionsLoaded = new WeakMap<Electron.Session, Set<string>>();
   private cyberProtocolSessions = new WeakSet<Electron.Session>();
+  private cleanHeaderSessions = new WeakSet<Electron.Session>();
   private geminiView: WebContentsView | null = null;
   private geminiPartition: string | null = null;
   private geminiBounds: SidePanelBoundsPayload | null = null;
@@ -246,8 +247,78 @@ export class GridManager {
     });
   }
 
+  private attachCleanBrowserHeaders(ses: Electron.Session): void {
+    if (ses === session.defaultSession || this.cleanHeaderSessions.has(ses)) return;
+    this.cleanHeaderSessions.add(ses);
+
+    const setHeader = (headers: Record<string, string | string[]>, name: string, value: string): void => {
+      const lower = name.toLowerCase();
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === lower) {
+          delete headers[k];
+        }
+      }
+      headers[name] = value;
+    };
+
+    const deleteHeader = (headers: Record<string, string | string[]>, name: string): void => {
+      const lower = name.toLowerCase();
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === lower) {
+          delete headers[k];
+        }
+      }
+    };
+
+    const hasHeader = (headers: Record<string, string | string[]>, name: string): boolean => {
+      const lower = name.toLowerCase();
+      return Object.keys(headers).some((k) => k.toLowerCase() === lower);
+    };
+
+    ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      setHeader(
+        headers,
+        'User-Agent',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36'
+      );
+      if (hasHeader(headers, 'Sec-CH-UA')) {
+        setHeader(headers, 'Sec-CH-UA', '"Not:A-Brand";v="99", "Google Chrome";v="144", "Chromium";v="144"');
+      }
+      if (hasHeader(headers, 'Sec-CH-UA-Full-Version-List')) {
+        setHeader(
+          headers,
+          'Sec-CH-UA-Full-Version-List',
+          '"Not:A-Brand";v="99.0.0.0", "Google Chrome";v="144.0.0.0", "Chromium";v="144.0.0.0"'
+        );
+      }
+      if (hasHeader(headers, 'Sec-CH-UA-Mobile')) {
+        setHeader(headers, 'Sec-CH-UA-Mobile', '?0');
+      }
+      if (hasHeader(headers, 'Sec-CH-UA-Platform')) {
+        setHeader(headers, 'Sec-CH-UA-Platform', '"Windows"');
+      }
+      deleteHeader(headers, 'X-Requested-With');
+      callback({ requestHeaders: headers });
+    });
+
+    try {
+      const stealthPreloadPath = path.join(__dirname, 'stealthPreload.js');
+      if (fs.existsSync(stealthPreloadPath)) {
+        const existing = ses.getPreloads();
+        if (!existing.includes(stealthPreloadPath)) {
+          ses.setPreloads([...existing, stealthPreloadPath]);
+        }
+      }
+    } catch {
+      // Ignore preload registration errors
+    }
+  }
+
   private attachCyberProtocolToSession(ses: Electron.Session): void {
-    if (ses === session.defaultSession || this.cyberProtocolSessions.has(ses)) return;
+    if (ses === session.defaultSession) return;
+    this.attachCleanBrowserHeaders(ses);
+    if (this.cyberProtocolSessions.has(ses)) return;
     this.attachSessionPermissions(ses);
     if (ses.protocol.isProtocolHandled('cybercore')) {
       this.cyberProtocolSessions.add(ses);

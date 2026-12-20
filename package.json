@@ -1,11 +1,11 @@
 {
   "name": "prime-x-cybercore",
   "productName": "PRIME X CYBERCORE",
-  "version": "2.5.6",
+  "version": "2.5.7",
   "description": "PRIME X CYBERCORE™ — Chrome-Style Multi-Tab Browser with Full MV3 Extension Support (Max 15 Tabs)",
   "main": "dist/main/main.js",
   "scripts": {
-    "build:main": "tsc -p tsconfig.json && esbuild src/main/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/main/preload.js --sourcemap",
+    "build:main": "tsc -p tsconfig.json && esbuild src/main/preload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/main/preload.js --sourcemap && esbuild src/main/stealthPreload.ts --bundle --platform=node --target=node22 --format=cjs --external:electron --outfile=dist/main/stealthPreload.js --sourcemap",
     "build:renderer": "esbuild src/renderer/renderer.ts --bundle --platform=browser --target=chrome140 --outfile=dist/renderer/renderer.js --sourcemap",
     "copy:assets": "node scripts/copy-assets.js",
     "build": "npm run build:main && npm run build:renderer && npm run copy:assets",

@@ -72,6 +72,19 @@ esbuild.buildSync({
   outfile: path.join(distMainDir, 'preload.js')
 });
 
+esbuild.buildSync({
+  entryPoints: [path.join(rootDir, 'src', 'main', 'stealthPreload.ts')],
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'cjs',
+  external: ['electron'],
+  minify: true,
+  sourcemap: false,
+  legalComments: 'none',
+  outfile: path.join(distMainDir, 'stealthPreload.js')
+});
+
 const rendererTmp = path.join(distRendererDir, 'renderer.tmp.js');
 esbuild.buildSync({
   entryPoints: [path.join(rootDir, 'src', 'renderer', 'renderer.ts')],
