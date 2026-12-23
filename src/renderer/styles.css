@@ -709,23 +709,7 @@ html[data-theme='light'] .chrome-tab:hover {
 }
 
 .chrome-load-bar {
-  height: 2px;
-  width: 100%;
-  background: var(--border-color);
-  overflow: hidden;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.chrome-load-bar::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 32%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: chromeProgressSlide 1.05s ease-in-out infinite;
+  display: none !important;
 }
 
 .browser-body {

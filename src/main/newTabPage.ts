@@ -485,9 +485,8 @@ export function renderNewTabHtml(store: AppStore): string {
       <button type="button" id="voice-btn" class="mic-btn" title="Search by voice">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
       </button>
-      <button type="button" id="ai-mode-btn" class="ai-mode-btn" title="Google AI Mode">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-        <span>AI Mode</span>
+      <button type="button" id="lens-btn" class="mic-btn" title="Search by Google Lens" aria-label="Search by Google Lens">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3.2"/></svg>
       </button>
     </form>
 
@@ -619,12 +618,12 @@ export function renderNewTabHtml(store: AppStore): string {
     if (u) location.href = u;
   });
 
-  document.getElementById('ai-mode-btn').addEventListener('click', () => {
+  document.getElementById('lens-btn').addEventListener('click', () => {
     const q = document.getElementById('search-input').value.trim();
-    if (q) {
-      location.href = 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(q);
+    if (/^https?:\/\//i.test(q)) {
+      location.href = 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(q);
     } else {
-      fetch('/__api/open-gemini', { method: 'POST' }).catch(() => { location.href = 'https://gemini.google.com'; });
+      location.href = 'https://lens.google.com/';
     }
   });
 
@@ -692,33 +691,36 @@ export function renderNewTabHtml(store: AppStore): string {
     accountPopover.classList.remove('open');
   });
 
-  document.getElementById('voice-btn').addEventListener('click', () => {
+  let voiceListening = false;
+  document.getElementById('voice-btn').addEventListener('click', async () => {
+    if (voiceListening) return;
     const btn = document.getElementById('voice-btn');
     const inp = document.getElementById('search-input');
-    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Rec) {
+    const origPlaceholder = inp.placeholder;
+    voiceListening = true;
+    btn.classList.add('listening');
+    inp.placeholder = 'Listening... Speak now';
+    try {
+      const res = await fetch('/__api/voice-listen', { method: 'POST' });
+      const data = await res.json();
+      if (data && data.ok && data.text && String(data.text).trim()) {
+        const spoken = String(data.text).trim();
+        inp.value = inp.value.trim() ? inp.value.trim() + ' ' + spoken : spoken;
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      } else {
+        inp.placeholder = (data && data.error) ? String(data.error) : 'No speech detected — try again or type here';
+        inp.focus();
+      }
+    } catch {
       inp.placeholder = 'Voice input unavailable — type your search here';
       inp.focus();
-      return;
-    }
-    try {
-      const rec = new Rec();
-      rec.lang = 'en-US';
-      rec.interimResults = true;
-      btn.classList.add('listening');
-      rec.onresult = (ev) => {
-        const transcript = Array.from(ev.results).map((r) => r[0].transcript).join('');
-        inp.value = transcript;
-        if (ev.results[0] && ev.results[0].isFinal && transcript.trim()) {
-          const u = buildNavUrl(transcript.trim());
-          if (u) location.href = u;
-        }
-      };
-      rec.onend = () => btn.classList.remove('listening');
-      rec.onerror = () => btn.classList.remove('listening');
-      rec.start();
-    } catch {
+    } finally {
+      voiceListening = false;
       btn.classList.remove('listening');
+      setTimeout(() => {
+        if (!voiceListening && !inp.value) inp.placeholder = origPlaceholder;
+      }, 3000);
     }
   });
 

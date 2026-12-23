@@ -553,6 +553,18 @@ export class GridManager {
             });
           }
 
+          if (apiPath === '/voice-listen' && request.method === 'POST') {
+            if (this.store.getState().voicePermissionsAllowed === false) {
+              return new Response(JSON.stringify({ ok: false, error: 'Voice permissions disabled in Settings' }), {
+                headers: { 'content-type': 'application/json; charset=utf-8' }
+              });
+            }
+            const text = await this.captureWindowsSpeech();
+            return new Response(JSON.stringify({ ok: Boolean(text), text }), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
           if (apiPath === '/customize' && request.method === 'POST') {
             const body = JSON.parse((await request.text()) || '{}') as {
               theme?: 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
@@ -2378,11 +2390,119 @@ export class GridManager {
     };
   }
 
+  private captureWindowsSpeech(): Promise<string> {
+    return new Promise((resolve) => {
+      const psScript = [
+        'Add-Type -AssemblyName System.Speech',
+        '$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine',
+        '$rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))',
+        '$rec.SetInputToDefaultAudioDevice()',
+        '$rec.InitialSilenceTimeout = [TimeSpan]::FromSeconds(5)',
+        '$rec.BabbleTimeout = [TimeSpan]::FromSeconds(4)',
+        '$rec.EndSilenceTimeout = [TimeSpan]::FromSeconds(1.2)',
+        '$res = $rec.Recognize()',
+        'if ($res -and $res.Text) { [Console]::Out.Write($res.Text) }',
+        '$rec.Dispose()'
+      ].join('; ');
+      const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+        { timeout: 14000, windowsHide: true },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve('');
+            return;
+          }
+          resolve(stdout.trim());
+        }
+      );
+    });
+  }
+
   public async translateSlot(slotId: number, targetLang = 'bn'): Promise<void> {
     const slot = this.ensureSlotRecord(slotId);
-    const current = slot.state.url || 'https://www.google.com';
-    const translateUrl = `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(targetLang)}&u=${encodeURIComponent(current)}`;
-    await this.navigateSlot(slotId, translateUrl);
+    const wc = slot.view?.webContents;
+    const current = wc && !wc.isDestroyed() ? wc.getURL() : slot.state.url || '';
+    if (!wc || wc.isDestroyed() || !/^https?:\/\//i.test(current)) {
+      await this.navigateSlot(slotId, 'https://translate.google.com/');
+      return;
+    }
+
+    try {
+      const uniqueTexts = (await wc.executeJavaScript(`(() => {
+        const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'SVG']);
+        const set = new Set();
+        const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const p = node.parentElement;
+          if (!p || skip.has(p.tagName) || p.isContentEditable) continue;
+          const t = (node.nodeValue || '').trim();
+          if (t.length >= 2 && t.length <= 500 && /[a-zA-Z0-9]/.test(t)) {
+            set.add(t);
+            if (set.size >= 140) break;
+          }
+        }
+        return Array.from(set);
+      })()`)) as string[];
+
+      if (!Array.isArray(uniqueTexts) || uniqueTexts.length === 0) return;
+
+      const ses = this.getSlotSession(slotId);
+      const translations: Record<string, string> = {};
+      const sep = '\n|||PX_TR|||\n';
+
+      // Batch into ~2800-char chunks to keep Google Translate requests fast and within URL limits
+      const batches: string[][] = [];
+      let curBatch: string[] = [];
+      let curLen = 0;
+      for (const t of uniqueTexts) {
+        if (curBatch.length > 0 && curLen + t.length + sep.length > 2600) {
+          batches.push(curBatch);
+          curBatch = [];
+          curLen = 0;
+        }
+        curBatch.push(t);
+        curLen += t.length + sep.length;
+      }
+      if (curBatch.length > 0) batches.push(curBatch);
+
+      for (const batch of batches) {
+        const joined = batch.join(sep);
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(joined)}`;
+        const res = await ses.fetch(url, { headers: { 'User-Agent': CHROME_UA } });
+        if (!res.ok) continue;
+        const data = (await res.json()) as unknown[];
+        const segs = Array.isArray(data?.[0]) ? (data[0] as unknown[][]) : [];
+        const fullTranslated = segs.map((s) => (typeof s?.[0] === 'string' ? s[0] : '')).join('');
+        const parts = fullTranslated.split(/\s*\|\|\|PX_TR\|\|\|\s*/);
+        for (let i = 0; i < batch.length && i < parts.length; i++) {
+          const tr = (parts[i] || '').trim();
+          if (tr) translations[batch[i]] = tr;
+        }
+      }
+
+      if (Object.keys(translations).length > 0 && !wc.isDestroyed()) {
+        await wc.executeJavaScript(`((map) => {
+          const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'SVG']);
+          const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const p = node.parentElement;
+            if (!p || skip.has(p.tagName) || p.isContentEditable) continue;
+            const raw = node.nodeValue || '';
+            const t = raw.trim();
+            if (t && map[t]) {
+              node.nodeValue = raw.replace(t, map[t]);
+            }
+          }
+        })(${JSON.stringify(translations)})`);
+      }
+    } catch {
+      const translateUrl = `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(targetLang)}&u=${encodeURIComponent(current)}`;
+      await this.navigateSlot(slotId, translateUrl);
+    }
   }
 
   public async captureSlotScreenshot(slotId: number): Promise<{ ok: boolean; path?: string }> {
