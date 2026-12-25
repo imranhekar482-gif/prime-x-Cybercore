@@ -354,6 +354,9 @@ async function openTabMenu(slotId: number): Promise<void> {
   else if (choice === 'all') await closeTabsAndRemember([...state.openTabIds]);
 }
 
+let dragTabSlotId: number | null = null;
+let dragBookmarkId: string | null = null;
+
 function renderChromeTabStrip(): void {
   if (!chromeTabStrip || !state) return;
   const isSingleMode = state.cols === 1 && state.rows === 1;
@@ -437,6 +440,37 @@ function renderChromeTabStrip(): void {
     tab.addEventListener('click', () => {
       if (state.selectedSlotId === slotId) return;
       selectSlot(slotId);
+    });
+
+    tab.draggable = true;
+    tab.addEventListener('dragstart', (e) => {
+      dragTabSlotId = slotId;
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      tab.style.opacity = '0.5';
+    });
+    tab.addEventListener('dragend', () => {
+      dragTabSlotId = null;
+      tab.style.opacity = '';
+    });
+    tab.addEventListener('dragover', (e) => {
+      if (dragTabSlotId !== null && dragTabSlotId !== slotId) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      }
+    });
+    tab.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (dragTabSlotId === null || dragTabSlotId === slotId) return;
+      const list = state.openTabIds.slice();
+      const fromIdx = list.indexOf(dragTabSlotId);
+      const toIdx = list.indexOf(slotId);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      state.openTabIds = list;
+      lastStripSignature = '';
+      renderChromeTabStrip();
+      void api.reorderTabs(list);
     });
 
     chromeTabStrip.appendChild(tab);
@@ -526,6 +560,35 @@ function renderBookmarksBar(): void {
     pill.innerHTML = `<span class="svg-wrap">${bookmarkLogo(bm.url)}</span><span>${escapeHtml(bm.title)}</span>`;
     pill.addEventListener('click', () => void navigateByGlobalMode(bm.url));
     pill.addEventListener('pointerenter', () => api.preconnect(bm.url), { once: true });
+    pill.draggable = true;
+    pill.addEventListener('dragstart', (e) => {
+      dragBookmarkId = bm.id;
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      pill.style.opacity = '0.5';
+    });
+    pill.addEventListener('dragend', () => {
+      dragBookmarkId = null;
+      pill.style.opacity = '';
+    });
+    pill.addEventListener('dragover', (e) => {
+      if (dragBookmarkId && dragBookmarkId !== bm.id) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      }
+    });
+    pill.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      if (!dragBookmarkId || dragBookmarkId === bm.id) return;
+      const list = (state.bookmarks || []).slice();
+      const fromIdx = list.findIndex((b) => b.id === dragBookmarkId);
+      const toIdx = list.findIndex((b) => b.id === bm.id);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      state.bookmarks = list;
+      renderBookmarksBar();
+      state.bookmarks = await api.reorderBookmarks(list.map((b) => b.id));
+    });
 
     const del = document.createElement('span');
     del.className = 'bookmark-del';

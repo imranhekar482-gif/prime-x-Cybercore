@@ -506,6 +506,7 @@ export class GridManager {
             const body = JSON.parse(rawBody || '{}') as {
               action?: string;
               id?: string;
+              ids?: string[];
               title?: string;
               url?: string;
               icon?: string;
@@ -517,6 +518,8 @@ export class GridManager {
               updated = this.store.updateNewTabShortcut(body.id, body.title || '', body.url || '', body.icon);
             } else if (body.action === 'remove' && body.id) {
               updated = this.store.removeNewTabShortcut(body.id);
+            } else if (body.action === 'reorder' && Array.isArray(body.ids)) {
+              updated = this.store.reorderNewTabShortcuts(body.ids);
             }
             if (!this.win.isDestroyed()) {
               this.win.webContents.send('ui:shortcutsUpdated', updated);

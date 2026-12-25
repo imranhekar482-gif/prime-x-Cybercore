@@ -304,6 +304,15 @@ function registerCoreIpcHandlers(): void {
     return store.removeBookmark(id);
   });
 
+  ipcMain.handle('bookmarks:reorder', (_e, ids: string[]) => {
+    return store.reorderBookmarks(Array.isArray(ids) ? ids : []);
+  });
+
+  ipcMain.handle('tabs:reorder', (_e, ids: number[]) => {
+    const clean = Array.isArray(ids) ? ids.filter((n) => typeof n === 'number' && Number.isFinite(n)) : [];
+    return store.setOpenTabIds(clean);
+  });
+
   ipcMain.handle('ui:setAddressMode', (_e, mode: AddressTargetMode) => {
     store.setAddressMode(mode);
   });

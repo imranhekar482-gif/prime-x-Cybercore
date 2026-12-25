@@ -55,6 +55,8 @@ export interface GridApi {
   preconnect: (url: string) => void;
   getBookmarkIcons: () => Promise<Record<string, string>>;
   removeBookmark: (id: string) => Promise<BookmarkEntry[]>;
+  reorderBookmarks: (ids: string[]) => Promise<BookmarkEntry[]>;
+  reorderTabs: (ids: number[]) => Promise<number[]>;
   createTab: (url?: string) => Promise<AppConfigSnapshot>;
   closeTab: (slotId: number) => Promise<AppConfigSnapshot>;
   closeTabs: (slotIds: number[]) => Promise<AppConfigSnapshot>;
@@ -183,6 +185,8 @@ const api: GridApi = {
   preconnect: (url) => ipcRenderer.send('net:preconnect', url),
   getBookmarkIcons: () => ipcRenderer.invoke('bookmarks:icons'),
   removeBookmark: (id) => ipcRenderer.invoke('bookmarks:remove', id),
+  reorderBookmarks: (ids) => ipcRenderer.invoke('bookmarks:reorder', ids),
+  reorderTabs: (ids) => ipcRenderer.invoke('tabs:reorder', ids),
   createTab: (url) => ipcRenderer.invoke('tabs:create', url),
   closeTab: (slotId) => ipcRenderer.invoke('tabs:close', slotId),
   closeTabs: (slotIds) => ipcRenderer.invoke('tabs:closeMany', slotIds),

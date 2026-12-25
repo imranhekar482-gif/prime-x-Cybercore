@@ -620,7 +620,7 @@ export function renderNewTabHtml(store: AppStore): string {
 
   document.getElementById('lens-btn').addEventListener('click', () => {
     const q = document.getElementById('search-input').value.trim();
-    if (/^https?:\/\//i.test(q)) {
+    if (/^https?:\\/\\//i.test(q)) {
       location.href = 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(q);
     } else {
       location.href = 'https://lens.google.com/';
@@ -876,11 +876,41 @@ export function renderNewTabHtml(store: AppStore): string {
       return;
     }
     grid.style.display = 'grid';
+    let dragShortcutId = null;
     const visibleList = shortcutsCompact ? shortcuts.slice(0, 5) : shortcuts;
     visibleList.forEach((sc) => {
       const tile = document.createElement('div');
       tile.className = 'shortcut-tile';
       tile.title = sc.url;
+      tile.draggable = true;
+      tile.addEventListener('dragstart', (e) => {
+        dragShortcutId = sc.id;
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        tile.style.opacity = '0.5';
+      });
+      tile.addEventListener('dragend', () => {
+        dragShortcutId = null;
+        tile.style.opacity = '';
+      });
+      tile.addEventListener('dragover', (e) => {
+        if (dragShortcutId && dragShortcutId !== sc.id) {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        }
+      });
+      tile.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (!dragShortcutId || dragShortcutId === sc.id) return;
+        const fromIdx = shortcuts.findIndex((x) => x.id === dragShortcutId);
+        const toIdx = shortcuts.findIndex((x) => x.id === sc.id);
+        if (fromIdx < 0 || toIdx < 0) return;
+        const next = shortcuts.slice();
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        shortcuts = next;
+        renderShortcuts();
+        void mutateShortcuts({ action: 'reorder', ids: next.map((x) => x.id) });
+      });
 
       const more = document.createElement('button');
       more.type = 'button';

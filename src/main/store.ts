@@ -394,6 +394,22 @@ export class AppStore {
     return [...this.data.bookmarks];
   }
 
+  public reorderBookmarks(ids: string[]): BookmarkEntry[] {
+    const byId = new Map(this.data.bookmarks.map((b) => [b.id, b]));
+    const next: BookmarkEntry[] = [];
+    for (const id of ids) {
+      const item = byId.get(id);
+      if (item) {
+        next.push(item);
+        byId.delete(id);
+      }
+    }
+    for (const rest of byId.values()) next.push(rest);
+    this.data.bookmarks = next;
+    this.scheduleSave();
+    return [...this.data.bookmarks];
+  }
+
   public setGridDimensions(cols: number, rows: number, panes = cols * rows): void {
     this.data.paneCount = panes;
     this.data.cols = cols;
@@ -443,6 +459,22 @@ export class AppStore {
 
   public removeNewTabShortcut(id: string): NewTabShortcut[] {
     this.data.newTabShortcuts = this.data.newTabShortcuts.filter((s) => s.id !== id);
+    this.scheduleSave();
+    return this.getNewTabShortcuts();
+  }
+
+  public reorderNewTabShortcuts(ids: string[]): NewTabShortcut[] {
+    const byId = new Map(this.data.newTabShortcuts.map((s) => [s.id, s]));
+    const next: NewTabShortcut[] = [];
+    for (const id of ids) {
+      const item = byId.get(id);
+      if (item) {
+        next.push(item);
+        byId.delete(id);
+      }
+    }
+    for (const rest of byId.values()) next.push(rest);
+    this.data.newTabShortcuts = next;
     this.scheduleSave();
     return this.getNewTabShortcuts();
   }
