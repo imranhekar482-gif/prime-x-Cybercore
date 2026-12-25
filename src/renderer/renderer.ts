@@ -356,6 +356,65 @@ async function openTabMenu(slotId: number): Promise<void> {
 
 let dragTabSlotId: number | null = null;
 let dragBookmarkId: string | null = null;
+let suppressNextTabClick = false;
+let suppressNextBookmarkClick = false;
+
+function attachPointerSwapDrag<T>(
+  el: HTMLElement,
+  itemKey: T,
+  selector: string,
+  getKey: (targetEl: HTMLElement) => T | null,
+  onSwap: (from: T, to: T) => void,
+  setSuppressClick: (v: boolean) => void
+): void {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement)?.closest('button.chrome-tab-close, .bookmark-del')) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let dragging = false;
+    let hovered: HTMLElement | null = null;
+
+    const onMove = (mv: PointerEvent) => {
+      if (!dragging && Math.hypot(mv.clientX - startX, mv.clientY - startY) < 6) return;
+      if (!dragging) {
+        dragging = true;
+        setSuppressClick(true);
+        el.style.opacity = '0.55';
+        el.style.transform = 'scale(0.96)';
+      }
+      const under = document.elementFromPoint(mv.clientX, mv.clientY)?.closest(selector) as HTMLElement | null;
+      if (hovered && hovered !== under) hovered.style.outline = '';
+      if (under && under !== el) {
+        under.style.outline = '2px solid var(--accent)';
+        hovered = under;
+      } else {
+        hovered = null;
+      }
+    };
+
+    const onUp = (up: PointerEvent) => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      if (hovered) hovered.style.outline = '';
+      el.style.opacity = '';
+      el.style.transform = '';
+      if (dragging) {
+        const under = document.elementFromPoint(up.clientX, up.clientY)?.closest(selector) as HTMLElement | null;
+        const targetKey = under && under !== el ? getKey(under) : null;
+        if (targetKey !== null && targetKey !== itemKey) {
+          onSwap(itemKey, targetKey);
+        }
+        setTimeout(() => setSuppressClick(false), 60);
+      }
+    };
+
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
+  });
+}
 
 function renderChromeTabStrip(): void {
   if (!chromeTabStrip || !state) return;
@@ -437,41 +496,36 @@ function renderChromeTabStrip(): void {
       if (e.button === 1) void closeTabAndRemember(slotId);
     });
 
+    tab.dataset.slotId = String(slotId);
     tab.addEventListener('click', () => {
+      if (suppressNextTabClick) return;
       if (state.selectedSlotId === slotId) return;
       selectSlot(slotId);
     });
 
-    tab.draggable = true;
-    tab.addEventListener('dragstart', (e) => {
-      dragTabSlotId = slotId;
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-      tab.style.opacity = '0.5';
-    });
-    tab.addEventListener('dragend', () => {
-      dragTabSlotId = null;
-      tab.style.opacity = '';
-    });
-    tab.addEventListener('dragover', (e) => {
-      if (dragTabSlotId !== null && dragTabSlotId !== slotId) {
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    attachPointerSwapDrag<number>(
+      tab,
+      slotId,
+      '.chrome-tab',
+      (el) => {
+        const n = Number(el.dataset.slotId);
+        return Number.isFinite(n) ? n : null;
+      },
+      (fromId, toId) => {
+        const list = state.openTabIds.slice();
+        const fromIdx = list.indexOf(fromId);
+        const toIdx = list.indexOf(toId);
+        if (fromIdx < 0 || toIdx < 0) return;
+        [list[fromIdx], list[toIdx]] = [list[toIdx], list[fromIdx]];
+        state.openTabIds = list;
+        lastStripSignature = '';
+        renderChromeTabStrip();
+        void api.reorderTabs(list);
+      },
+      (v) => {
+        suppressNextTabClick = v;
       }
-    });
-    tab.addEventListener('drop', (e) => {
-      e.preventDefault();
-      if (dragTabSlotId === null || dragTabSlotId === slotId) return;
-      const list = state.openTabIds.slice();
-      const fromIdx = list.indexOf(dragTabSlotId);
-      const toIdx = list.indexOf(slotId);
-      if (fromIdx < 0 || toIdx < 0) return;
-      const [moved] = list.splice(fromIdx, 1);
-      list.splice(toIdx, 0, moved);
-      state.openTabIds = list;
-      lastStripSignature = '';
-      renderChromeTabStrip();
-      void api.reorderTabs(list);
-    });
+    );
 
     chromeTabStrip.appendChild(tab);
     tabEls.set(`tab-${slotId}`, tab);
@@ -558,37 +612,34 @@ function renderBookmarksBar(): void {
     pill.className = 'bookmark-pill';
     pill.title = bm.url;
     pill.innerHTML = `<span class="svg-wrap">${bookmarkLogo(bm.url)}</span><span>${escapeHtml(bm.title)}</span>`;
-    pill.addEventListener('click', () => void navigateByGlobalMode(bm.url));
+    pill.dataset.bmId = bm.id;
+    pill.addEventListener('click', () => {
+      if (suppressNextBookmarkClick) return;
+      void navigateByGlobalMode(bm.url);
+    });
     pill.addEventListener('pointerenter', () => api.preconnect(bm.url), { once: true });
-    pill.draggable = true;
-    pill.addEventListener('dragstart', (e) => {
-      dragBookmarkId = bm.id;
-      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-      pill.style.opacity = '0.5';
-    });
-    pill.addEventListener('dragend', () => {
-      dragBookmarkId = null;
-      pill.style.opacity = '';
-    });
-    pill.addEventListener('dragover', (e) => {
-      if (dragBookmarkId && dragBookmarkId !== bm.id) {
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+    attachPointerSwapDrag<string>(
+      pill,
+      bm.id,
+      '.bookmark-pill',
+      (el) => el.dataset.bmId || null,
+      (fromId, toId) => {
+        const list = (state.bookmarks || []).slice();
+        const fromIdx = list.findIndex((b) => b.id === fromId);
+        const toIdx = list.findIndex((b) => b.id === toId);
+        if (fromIdx < 0 || toIdx < 0) return;
+        [list[fromIdx], list[toIdx]] = [list[toIdx], list[fromIdx]];
+        state.bookmarks = list;
+        renderBookmarksBar();
+        void api.reorderBookmarks(list.map((b) => b.id)).then((saved) => {
+          state.bookmarks = saved;
+        });
+      },
+      (v) => {
+        suppressNextBookmarkClick = v;
       }
-    });
-    pill.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      if (!dragBookmarkId || dragBookmarkId === bm.id) return;
-      const list = (state.bookmarks || []).slice();
-      const fromIdx = list.findIndex((b) => b.id === dragBookmarkId);
-      const toIdx = list.findIndex((b) => b.id === bm.id);
-      if (fromIdx < 0 || toIdx < 0) return;
-      const [moved] = list.splice(fromIdx, 1);
-      list.splice(toIdx, 0, moved);
-      state.bookmarks = list;
-      renderBookmarksBar();
-      state.bookmarks = await api.reorderBookmarks(list.map((b) => b.id));
-    });
+    );
 
     const del = document.createElement('span');
     del.className = 'bookmark-del';

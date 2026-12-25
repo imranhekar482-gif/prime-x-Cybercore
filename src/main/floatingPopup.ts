@@ -700,7 +700,7 @@ export class FloatingPopupController {
         </div>
         ${sep}
         ${row('print', 'Print', "act('print')", 'Ctrl+P')}
-        ${row('translate', 'Translate to Bangla', "act('translate')")}
+        ${row('translate', 'Google Translate', "act('navigate', 'https://translate.google.com/')")}
         ${row('find', 'Find in page', "act('find')", 'Ctrl+F')}
         ${into('tools', 'More tools', 'tools')}
         ${sep}

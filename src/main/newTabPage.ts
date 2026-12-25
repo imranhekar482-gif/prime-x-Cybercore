@@ -485,8 +485,12 @@ export function renderNewTabHtml(store: AppStore): string {
       <button type="button" id="voice-btn" class="mic-btn" title="Search by voice">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
       </button>
-      <button type="button" id="lens-btn" class="mic-btn" title="Search by Google Lens" aria-label="Search by Google Lens">
+      <button type="button" id="lens-btn" class="mic-btn" title="Search by image (Google Lens)" aria-label="Search by image (Google Lens)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3.2"/></svg>
+      </button>
+      <button type="button" id="ai-mode-btn" class="ai-mode-btn" title="Google AI Mode">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+        <span>AI Mode</span>
       </button>
     </form>
 
@@ -510,6 +514,28 @@ export function renderNewTabHtml(store: AppStore): string {
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
     <span>Customize Browser</span>
   </button>
+
+  <div id="lens-dialog" class="dialog-backdrop">
+    <div class="dialog-box" style="width:420px;max-width:92vw;">
+      <div class="dialog-title">Search any image with Google Lens</div>
+      <div id="lens-drop" style="border:1.5px dashed var(--nt-border);border-radius:14px;padding:24px 16px;text-align:center;cursor:pointer;margin-bottom:12px;">
+        <div style="font-size:13.5px;font-weight:600;margin-bottom:6px;">Press Ctrl+V to paste an image</div>
+        <div style="font-size:12px;color:var(--nt-muted);margin-bottom:12px;">or drag &amp; drop a picture here, or choose a file</div>
+        <button id="lens-pick-btn" type="button" class="btn-pri" style="padding:7px 14px;font-size:12.5px;">Choose Image</button>
+        <input id="lens-file-input" type="file" accept="image/*" style="display:none;" />
+      </div>
+      <form id="lens-url-form" style="display:flex;gap:8px;align-items:center;">
+        <input id="lens-url-input" type="text" placeholder="Or paste image link (https://...)" style="flex:1;height:36px;border-radius:10px;border:1px solid var(--nt-border);background:var(--nt-tile-bg);color:var(--nt-text);padding:0 10px;font-size:12.5px;outline:none;" />
+        <button type="submit" class="btn-sec" style="height:36px;padding:0 14px;">Search</button>
+      </form>
+      <div class="dialog-actions" style="margin-top:12px;">
+        <button id="lens-close-btn" type="button" class="btn-sec">Cancel</button>
+      </div>
+      <form id="lens-upload-form" method="POST" action="https://lens.google.com/v3/upload" enctype="multipart/form-data" style="display:none;">
+        <input id="lens-upload-file" type="file" name="encoded_image" />
+      </form>
+    </div>
+  </div>
 
   <div id="shortcut-dialog" class="dialog-backdrop">
     <form id="shortcut-form" class="dialog-box">
@@ -618,13 +644,73 @@ export function renderNewTabHtml(store: AppStore): string {
     if (u) location.href = u;
   });
 
+  const lensDialog = document.getElementById('lens-dialog');
+  const lensDrop = document.getElementById('lens-drop');
+  const lensFileInput = document.getElementById('lens-file-input');
+  const lensUploadForm = document.getElementById('lens-upload-form');
+  const lensUploadFile = document.getElementById('lens-upload-file');
+  const lensUrlInput = document.getElementById('lens-url-input');
+
+  function submitLensImageFile(file) {
+    if (!file) return;
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      lensUploadFile.files = dt.files;
+      lensUploadForm.submit();
+    } catch {
+      location.href = 'https://lens.google.com/';
+    }
+  }
+
   document.getElementById('lens-btn').addEventListener('click', () => {
     const q = document.getElementById('search-input').value.trim();
     if (/^https?:\\/\\//i.test(q)) {
       location.href = 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(q);
-    } else {
-      location.href = 'https://lens.google.com/';
+      return;
     }
+    lensUrlInput.value = '';
+    lensDialog.classList.add('open');
+  });
+
+  document.getElementById('lens-close-btn').addEventListener('click', () => lensDialog.classList.remove('open'));
+  lensDialog.addEventListener('click', (e) => {
+    if (e.target === lensDialog) lensDialog.classList.remove('open');
+  });
+  document.getElementById('lens-pick-btn').addEventListener('click', () => lensFileInput.click());
+  lensFileInput.addEventListener('change', () => {
+    const f = lensFileInput.files && lensFileInput.files[0];
+    if (f) submitLensImageFile(f);
+  });
+  lensDrop.addEventListener('dragover', (e) => { e.preventDefault(); });
+  lensDrop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) submitLensImageFile(f);
+  });
+  document.getElementById('lens-url-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const u = lensUrlInput.value.trim();
+    if (u) location.href = 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(u);
+  });
+
+  document.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+    const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+    if (!imgItem) return;
+    const activeEl = document.activeElement;
+    if (lensDialog.classList.contains('open') || activeEl === document.getElementById('search-input') || activeEl === document.body) {
+      e.preventDefault();
+      const file = imgItem.getAsFile();
+      if (file) submitLensImageFile(file);
+    }
+  });
+
+  document.getElementById('ai-mode-btn').addEventListener('click', () => {
+    const q = document.getElementById('search-input').value.trim();
+    location.href = q
+      ? 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(q)
+      : 'https://www.google.com/search?udm=50';
   });
 
   document.getElementById('nt-ask-gemini-btn').addEventListener('click', () => {
@@ -876,40 +962,63 @@ export function renderNewTabHtml(store: AppStore): string {
       return;
     }
     grid.style.display = 'grid';
-    let dragShortcutId = null;
+    let suppressShortcutClick = false;
     const visibleList = shortcutsCompact ? shortcuts.slice(0, 5) : shortcuts;
     visibleList.forEach((sc) => {
       const tile = document.createElement('div');
       tile.className = 'shortcut-tile';
       tile.title = sc.url;
-      tile.draggable = true;
-      tile.addEventListener('dragstart', (e) => {
-        dragShortcutId = sc.id;
-        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-        tile.style.opacity = '0.5';
-      });
-      tile.addEventListener('dragend', () => {
-        dragShortcutId = null;
-        tile.style.opacity = '';
-      });
-      tile.addEventListener('dragover', (e) => {
-        if (dragShortcutId && dragShortcutId !== sc.id) {
-          e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        }
-      });
-      tile.addEventListener('drop', (e) => {
-        e.preventDefault();
-        if (!dragShortcutId || dragShortcutId === sc.id) return;
-        const fromIdx = shortcuts.findIndex((x) => x.id === dragShortcutId);
-        const toIdx = shortcuts.findIndex((x) => x.id === sc.id);
-        if (fromIdx < 0 || toIdx < 0) return;
-        const next = shortcuts.slice();
-        const [moved] = next.splice(fromIdx, 1);
-        next.splice(toIdx, 0, moved);
-        shortcuts = next;
-        renderShortcuts();
-        void mutateShortcuts({ action: 'reorder', ids: next.map((x) => x.id) });
+      tile.dataset.scId = sc.id;
+      tile.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (e.target && e.target.closest && e.target.closest('.shortcut-more'))) return;
+        const sx = e.clientX;
+        const sy = e.clientY;
+        let dragging = false;
+        let hovered = null;
+        const onMove = (mv) => {
+          if (!dragging && Math.hypot(mv.clientX - sx, mv.clientY - sy) < 6) return;
+          if (!dragging) {
+            dragging = true;
+            suppressShortcutClick = true;
+            tile.style.opacity = '0.5';
+          }
+          const under = document.elementFromPoint(mv.clientX, mv.clientY)?.closest('.shortcut-tile');
+          if (hovered && hovered !== under) hovered.style.outline = '';
+          if (under && under !== tile) {
+            under.style.outline = '2px solid var(--accent)';
+            hovered = under;
+          } else {
+            hovered = null;
+          }
+        };
+        const onUp = (up) => {
+          document.removeEventListener('pointermove', onMove);
+          document.removeEventListener('pointerup', onUp);
+          document.removeEventListener('pointercancel', onUp);
+          if (hovered) hovered.style.outline = '';
+          tile.style.opacity = '';
+          if (dragging) {
+            const under = document.elementFromPoint(up.clientX, up.clientY)?.closest('.shortcut-tile');
+            const targetId = under && under !== tile ? under.dataset.scId : null;
+            if (targetId && targetId !== sc.id) {
+              const fromIdx = shortcuts.findIndex((x) => x.id === sc.id);
+              const toIdx = shortcuts.findIndex((x) => x.id === targetId);
+              if (fromIdx >= 0 && toIdx >= 0) {
+                const next = shortcuts.slice();
+                const tmp = next[fromIdx];
+                next[fromIdx] = next[toIdx];
+                next[toIdx] = tmp;
+                shortcuts = next;
+                renderShortcuts();
+                void mutateShortcuts({ action: 'reorder', ids: next.map((x) => x.id) });
+              }
+            }
+            setTimeout(() => { suppressShortcutClick = false; }, 60);
+          }
+        };
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onUp);
       });
 
       const more = document.createElement('button');
@@ -953,7 +1062,7 @@ export function renderNewTabHtml(store: AppStore): string {
       label.textContent = sc.title;
 
       tile.append(more, circle, label);
-      tile.addEventListener('click', () => { location.href = sc.url; });
+      tile.addEventListener('click', () => { if (suppressShortcutClick) return; location.href = sc.url; });
       tile.addEventListener('pointerenter', () => { post('preconnect', sc.url).catch(() => {}); }, { once: true });
       grid.appendChild(tile);
     });
