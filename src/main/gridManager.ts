@@ -568,6 +568,20 @@ export class GridManager {
             });
           }
 
+          if (apiPath === '/ai-ask' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as { q?: string };
+            const query = (body.q || '').trim();
+            if (!query) {
+              return new Response(JSON.stringify({ ok: false, error: 'Empty question' }), {
+                headers: { 'content-type': 'application/json; charset=utf-8' }
+              });
+            }
+            const ans = await this.answerInlineAiQuery(ses, query);
+            return new Response(JSON.stringify(ans), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
           if (apiPath === '/customize' && request.method === 'POST') {
             const body = JSON.parse((await request.text()) || '{}') as {
               theme?: 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
@@ -2390,6 +2404,69 @@ export class GridManager {
       page: { ...area, width: area.width - tools - 5 },
       handle: { x: area.x + area.width - tools - 5, y: area.y, width: 5, height: area.height },
       tools: { x: area.x + area.width - tools, y: area.y, width: tools, height: area.height }
+    };
+  }
+
+  private async answerInlineAiQuery(
+    ses: Electron.Session,
+    query: string
+  ): Promise<{ ok: boolean; title: string; answer: string; sourceUrl?: string }> {
+    try {
+      const ddgRes = await ses.fetch(
+        `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
+        { headers: { 'User-Agent': CHROME_UA } }
+      );
+      if (ddgRes.ok) {
+        const ddg = (await ddgRes.json()) as {
+          Heading?: string;
+          AbstractText?: string;
+          AbstractURL?: string;
+          Answer?: string;
+          RelatedTopics?: Array<{ Text?: string; FirstURL?: string }>;
+        };
+        const direct = (ddg.AbstractText || ddg.Answer || '').trim();
+        if (direct) {
+          return {
+            ok: true,
+            title: ddg.Heading || query,
+            answer: direct,
+            sourceUrl: ddg.AbstractURL || undefined
+          };
+        }
+        const topic = (ddg.RelatedTopics || []).find((t) => t && typeof t.Text === 'string' && t.Text.trim());
+        if (topic?.Text) {
+          return {
+            ok: true,
+            title: query,
+            answer: topic.Text.trim(),
+            sourceUrl: topic.FirstURL || undefined
+          };
+        }
+      }
+
+      const wikiRes = await ses.fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(query.replace(/\s+/g, '_'))}`,
+        { headers: { 'User-Agent': CHROME_UA } }
+      );
+      if (wikiRes.ok) {
+        const wiki = (await wikiRes.json()) as { title?: string; extract?: string; content_urls?: { desktop?: { page?: string } } };
+        if (wiki.extract) {
+          return {
+            ok: true,
+            title: wiki.title || query,
+            answer: wiki.extract.trim(),
+            sourceUrl: wiki.content_urls?.desktop?.page
+          };
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    return {
+      ok: true,
+      title: query,
+      answer: `No instant summary was found for "${query}". You can press Search in Google below for full web results.`,
+      sourceUrl: `https://www.google.com/search?q=${encodeURIComponent(query)}`
     };
   }
 

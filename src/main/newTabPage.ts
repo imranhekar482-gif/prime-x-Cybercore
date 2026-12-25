@@ -494,6 +494,17 @@ export function renderNewTabHtml(store: AppStore): string {
       </button>
     </form>
 
+    <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
+        <button id="ai-mode-close" type="button" style="border:0;background:none;color:var(--nt-muted);cursor:pointer;font-size:15px;line-height:1;">×</button>
+      </div>
+      <div id="ai-mode-body" style="font-size:13.5px;line-height:1.55;color:var(--nt-text);">Type any question in the search box above and press Enter to get an instant answer right here.</div>
+      <div id="ai-mode-footer" style="display:none;margin-top:10px;display:flex;gap:10px;align-items:center;">
+        <a id="ai-mode-source" href="#" style="font-size:12px;color:var(--nt-accent);text-decoration:none;">Open source ↗</a>
+      </div>
+    </div>
+
     <div class="quick-ai-row">
       <button type="button" id="nt-ask-gemini-btn" class="quick-ai-pill">
         ${geminiSpark(18)}
@@ -528,12 +539,34 @@ export function renderNewTabHtml(store: AppStore): string {
         <input id="lens-url-input" type="text" placeholder="Or paste image link (https://...)" style="flex:1;height:36px;border-radius:10px;border:1px solid var(--nt-border);background:var(--nt-tile-bg);color:var(--nt-text);padding:0 10px;font-size:12.5px;outline:none;" />
         <button type="submit" class="btn-sec" style="height:36px;padding:0 14px;">Search</button>
       </form>
+
+    <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
+        <button id="ai-mode-close" type="button" style="border:0;background:none;color:var(--nt-muted);cursor:pointer;font-size:15px;line-height:1;">×</button>
+      </div>
+      <div id="ai-mode-body" style="font-size:13.5px;line-height:1.55;color:var(--nt-text);">Type any question in the search box above and press Enter to get an instant answer right here.</div>
+      <div id="ai-mode-footer" style="display:none;margin-top:10px;display:flex;gap:10px;align-items:center;">
+        <a id="ai-mode-source" href="#" style="font-size:12px;color:var(--nt-accent);text-decoration:none;">Open source ↗</a>
+      </div>
+    </div>
       <div class="dialog-actions" style="margin-top:12px;">
         <button id="lens-close-btn" type="button" class="btn-sec">Cancel</button>
       </div>
       <form id="lens-upload-form" method="POST" action="https://lens.google.com/v3/upload" enctype="multipart/form-data" style="display:none;">
         <input id="lens-upload-file" type="file" name="encoded_image" />
       </form>
+
+    <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
+        <button id="ai-mode-close" type="button" style="border:0;background:none;color:var(--nt-muted);cursor:pointer;font-size:15px;line-height:1;">×</button>
+      </div>
+      <div id="ai-mode-body" style="font-size:13.5px;line-height:1.55;color:var(--nt-text);">Type any question in the search box above and press Enter to get an instant answer right here.</div>
+      <div id="ai-mode-footer" style="display:none;margin-top:10px;display:flex;gap:10px;align-items:center;">
+        <a id="ai-mode-source" href="#" style="font-size:12px;color:var(--nt-accent);text-decoration:none;">Open source ↗</a>
+      </div>
+    </div>
     </div>
   </div>
 
@@ -560,6 +593,17 @@ export function renderNewTabHtml(store: AppStore): string {
         <button type="submit" class="btn-pri">Done</button>
       </div>
     </form>
+
+    <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
+        <button id="ai-mode-close" type="button" style="border:0;background:none;color:var(--nt-muted);cursor:pointer;font-size:15px;line-height:1;">×</button>
+      </div>
+      <div id="ai-mode-body" style="font-size:13.5px;line-height:1.55;color:var(--nt-text);">Type any question in the search box above and press Enter to get an instant answer right here.</div>
+      <div id="ai-mode-footer" style="display:none;margin-top:10px;display:flex;gap:10px;align-items:center;">
+        <a id="ai-mode-source" href="#" style="font-size:12px;color:var(--nt-accent);text-decoration:none;">Open source ↗</a>
+      </div>
+    </div>
   </div>
 
 <script>
@@ -638,9 +682,54 @@ export function renderNewTabHtml(store: AppStore): string {
     return 'https://www.google.com/search?q=' + enc;
   }
 
+  let aiModeActive = false;
+  const aiModeBtn = document.getElementById('ai-mode-btn');
+  const aiModePanel = document.getElementById('ai-mode-panel');
+  const aiModeBody = document.getElementById('ai-mode-body');
+  const aiModeFooter = document.getElementById('ai-mode-footer');
+  const aiModeSource = document.getElementById('ai-mode-source');
+  const searchInputEl = document.getElementById('search-input');
+
+  async function runInlineAiSearch(query) {
+    aiModePanel.style.display = 'block';
+    aiModeFooter.style.display = 'none';
+    aiModeBody.textContent = 'Thinking...';
+    try {
+      const res = await fetch('/__api/ai-ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ q: query })
+      });
+      const data = await res.json();
+      aiModeBody.textContent = (data && data.answer) ? data.answer : 'No answer found.';
+      if (data && data.sourceUrl) {
+        aiModeSource.href = data.sourceUrl;
+        aiModeFooter.style.display = 'flex';
+      }
+    } catch {
+      aiModeBody.textContent = 'Unable to fetch answer right now.';
+    }
+  }
+
+  function setAiMode(on) {
+    aiModeActive = on;
+    aiModeBtn.style.outline = on ? '1.5px solid var(--nt-accent)' : '';
+    aiModePanel.style.display = on ? 'block' : 'none';
+    searchInputEl.placeholder = on ? 'Ask anything in AI Mode...' : 'Search Google or type a URL';
+    if (on) searchInputEl.focus();
+  }
+
+  document.getElementById('ai-mode-close').addEventListener('click', () => setAiMode(false));
+
   document.getElementById('search-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const u = buildNavUrl(document.getElementById('search-input').value);
+    const q = searchInputEl.value.trim();
+    if (!q) return;
+    if (aiModeActive) {
+      void runInlineAiSearch(q);
+      return;
+    }
+    const u = buildNavUrl(q);
     if (u) location.href = u;
   });
 
@@ -706,11 +795,16 @@ export function renderNewTabHtml(store: AppStore): string {
     }
   });
 
-  document.getElementById('ai-mode-btn').addEventListener('click', () => {
-    const q = document.getElementById('search-input').value.trim();
-    location.href = q
-      ? 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(q)
-      : 'https://www.google.com/search?udm=50';
+  aiModeBtn.addEventListener('click', () => {
+    const q = searchInputEl.value.trim();
+    if (!aiModeActive) {
+      setAiMode(true);
+      if (q) void runInlineAiSearch(q);
+    } else if (q) {
+      void runInlineAiSearch(q);
+    } else {
+      setAiMode(false);
+    }
   });
 
   document.getElementById('nt-ask-gemini-btn').addEventListener('click', () => {
@@ -975,17 +1069,40 @@ export function renderNewTabHtml(store: AppStore): string {
         const sy = e.clientY;
         let dragging = false;
         let hovered = null;
+        let ghost = null;
+        let ox = 0;
+        let oy = 0;
         const onMove = (mv) => {
           if (!dragging && Math.hypot(mv.clientX - sx, mv.clientY - sy) < 6) return;
           if (!dragging) {
             dragging = true;
             suppressShortcutClick = true;
-            tile.style.opacity = '0.5';
+            const r = tile.getBoundingClientRect();
+            ox = sx - r.left;
+            oy = sy - r.top;
+            ghost = tile.cloneNode(true);
+            ghost.style.position = 'fixed';
+            ghost.style.left = r.left + 'px';
+            ghost.style.top = r.top + 'px';
+            ghost.style.width = r.width + 'px';
+            ghost.style.height = r.height + 'px';
+            ghost.style.margin = '0';
+            ghost.style.pointerEvents = 'none';
+            ghost.style.zIndex = '99999';
+            ghost.style.opacity = '0.96';
+            ghost.style.transform = 'scale(1.06)';
+            ghost.style.transition = 'none';
+            document.body.appendChild(ghost);
+            tile.style.opacity = '0.25';
+          }
+          if (ghost) {
+            ghost.style.left = (mv.clientX - ox) + 'px';
+            ghost.style.top = (mv.clientY - oy) + 'px';
           }
           const under = document.elementFromPoint(mv.clientX, mv.clientY)?.closest('.shortcut-tile');
           if (hovered && hovered !== under) hovered.style.outline = '';
           if (under && under !== tile) {
-            under.style.outline = '2px solid var(--accent)';
+            under.style.outline = '2px solid var(--nt-accent)';
             hovered = under;
           } else {
             hovered = null;
@@ -996,6 +1113,7 @@ export function renderNewTabHtml(store: AppStore): string {
           document.removeEventListener('pointerup', onUp);
           document.removeEventListener('pointercancel', onUp);
           if (hovered) hovered.style.outline = '';
+          if (ghost) { ghost.remove(); ghost = null; }
           tile.style.opacity = '';
           if (dragging) {
             const under = document.elementFromPoint(up.clientX, up.clientY)?.closest('.shortcut-tile');

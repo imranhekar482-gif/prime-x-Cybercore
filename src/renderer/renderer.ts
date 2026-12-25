@@ -374,14 +374,37 @@ function attachPointerSwapDrag<T>(
     const startY = e.clientY;
     let dragging = false;
     let hovered: HTMLElement | null = null;
+    let ghost: HTMLElement | null = null;
+    let offsetX = 0;
+    let offsetY = 0;
 
     const onMove = (mv: PointerEvent) => {
       if (!dragging && Math.hypot(mv.clientX - startX, mv.clientY - startY) < 6) return;
       if (!dragging) {
         dragging = true;
         setSuppressClick(true);
-        el.style.opacity = '0.55';
-        el.style.transform = 'scale(0.96)';
+        const rect = el.getBoundingClientRect();
+        offsetX = startX - rect.left;
+        offsetY = startY - rect.top;
+        ghost = el.cloneNode(true) as HTMLElement;
+        ghost.style.position = 'fixed';
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top}px`;
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        ghost.style.margin = '0';
+        ghost.style.pointerEvents = 'none';
+        ghost.style.zIndex = '99999';
+        ghost.style.opacity = '0.96';
+        ghost.style.transform = 'scale(1.05)';
+        ghost.style.boxShadow = '0 10px 26px rgba(0, 0, 0, 0.48)';
+        ghost.style.transition = 'none';
+        document.body.appendChild(ghost);
+        el.style.opacity = '0.25';
+      }
+      if (ghost) {
+        ghost.style.left = `${mv.clientX - offsetX}px`;
+        ghost.style.top = `${mv.clientY - offsetY}px`;
       }
       const under = document.elementFromPoint(mv.clientX, mv.clientY)?.closest(selector) as HTMLElement | null;
       if (hovered && hovered !== under) hovered.style.outline = '';
@@ -398,6 +421,10 @@ function attachPointerSwapDrag<T>(
       document.removeEventListener('pointerup', onUp);
       document.removeEventListener('pointercancel', onUp);
       if (hovered) hovered.style.outline = '';
+      if (ghost) {
+        ghost.remove();
+        ghost = null;
+      }
       el.style.opacity = '';
       el.style.transform = '';
       if (dragging) {
