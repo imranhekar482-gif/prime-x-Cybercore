@@ -199,6 +199,7 @@ export class GridManager {
   private sessionGoogleAccounts = new WeakMap<Electron.Session, GoogleAccountInfo[]>();
   private activeGoogleEmail = new WeakMap<Electron.Session, string>();
   private googleRefreshTimers = new WeakMap<Electron.Session, NodeJS.Timeout>();
+  private slotTranslatedLang = new Map<number, string>();
   private geminiView: WebContentsView | null = null;
   private geminiPartition: string | null = null;
   private geminiBounds: SidePanelBoundsPayload | null = null;
@@ -237,6 +238,7 @@ export class GridManager {
     this.win = win;
     this.store = store;
     ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
+    this.seedDefaultExtensions();
     this.attachProxyLoginHandler();
     setTimeout(prepareMenuIcons, 2500);
     if (this.getSessionMode() === 'shared') {
@@ -250,6 +252,42 @@ export class GridManager {
       this.attachCyberProtocolToSession(ses);
       this.ensureExtensionBridge(ses);
     }
+  }
+
+  private seedDefaultExtensions(): void {
+    if (this.store.getState().defaultExtensionsSeeded) return;
+    const candidates = [
+      path.join(process.resourcesPath || '', 'default-extensions'),
+      path.join(__dirname, '..', '..', 'build', 'default-extensions')
+    ];
+    const baseDir = candidates.find((p) => p && fs.existsSync(p));
+    if (!baseDir) return;
+    for (const folder of ['chrome-remote-desktop', 'google-docs-offline']) {
+      const extDir = path.resolve(baseDir, folder);
+      if (fs.existsSync(path.join(extDir, 'manifest.json'))) {
+        try {
+          const meta = this.readExtensionManifestMeta(extDir);
+          const rec: ExtensionRecord = {
+            id: folder,
+            name: meta.name,
+            version: meta.version,
+            description: meta.description,
+            iconDataUrl: meta.iconDataUrl,
+            popupPath: meta.popupPath,
+            hasServiceWorker: meta.hasServiceWorker,
+            path: extDir,
+            enabled: true,
+            pinned: false,
+            loadedSlots: 0,
+            targetSlots: 'all'
+          };
+          this.store.upsertExtension(rec);
+        } catch {
+          // Ignore if invalid
+        }
+      }
+    }
+    this.store.markDefaultExtensionsSeeded();
   }
 
   private attachSessionPermissions(ses: Electron.Session): void {
@@ -436,6 +474,10 @@ export class GridManager {
               searchEngine: st.searchEngine,
               showBookmarksBar: st.showBookmarksBar,
               voicePermissionsAllowed: st.voicePermissionsAllowed !== false,
+              translateEnabled: st.translateEnabled !== false,
+              translateTargetLang: st.translateTargetLang || 'bn',
+              translateAlwaysEnglish: Boolean(st.translateAlwaysEnglish),
+              translateNeverSites: st.translateNeverSites || [],
               sessionMode: st.sessionMode,
               appVersion: app.getVersion(),
               updateStatus: getUpdaterBridge()?.getStatus() || {
@@ -582,6 +624,31 @@ export class GridManager {
             });
           }
 
+          if (apiPath === '/suggest' && request.method === 'POST') {
+            const body = JSON.parse((await request.text()) || '{}') as { q?: string };
+            const q = (body.q || '').trim();
+            let suggestions: string[] = [];
+            if (q) {
+              try {
+                const resp = await ses.fetch(
+                  `https://suggestqueries.google.com/complete/search?client=firefox&q=${encodeURIComponent(q)}`,
+                  { headers: { 'User-Agent': CHROME_UA } }
+                );
+                if (resp.ok) {
+                  const parsed = (await resp.json()) as [string, string[]];
+                  if (Array.isArray(parsed?.[1])) {
+                    suggestions = parsed[1].slice(0, 7);
+                  }
+                }
+              } catch {
+                // Ignore suggest errors
+              }
+            }
+            return new Response(JSON.stringify({ suggestions }), {
+              headers: { 'content-type': 'application/json; charset=utf-8' }
+            });
+          }
+
           if (apiPath === '/customize' && request.method === 'POST') {
             const body = JSON.parse((await request.text()) || '{}') as {
               theme?: 'dark' | 'light' | 'midnight' | 'emerald' | 'crimson';
@@ -713,6 +780,17 @@ export class GridManager {
               this.refreshOpenNewTabs();
             } else if (body.action === 'voice-perm') {
               this.store.setVoicePermissionsAllowed(Boolean(body.value));
+            } else if (body.action === 'translate-enabled') {
+              this.store.setTranslateEnabled(Boolean(body.value));
+            } else if (body.action === 'translate-lang' && typeof body.value === 'string') {
+              this.store.setTranslateTargetLang(body.value);
+            } else if (body.action === 'translate-always') {
+              this.store.setTranslateAlwaysEnglish(Boolean(body.value));
+            } else if (body.action === 'translate-never-remove' && typeof body.value === 'string') {
+              const list = this.store.removeTranslateNeverSite(body.value);
+              return new Response(JSON.stringify({ ok: true, translateNeverSites: list }), {
+                headers: { 'content-type': 'application/json; charset=utf-8' }
+              });
             } else if (body.action === 'clear-history') {
               for (const id of this.store.getState().openTabIds) {
                 this.store.clearSlotHistory(id);
@@ -2041,6 +2119,16 @@ export class GridManager {
       if (/(^|\.)(google\.com|youtube\.com|gmail\.com)$/i.test(curHost)) {
         this.scheduleGoogleAccountRefresh(ses, 400);
       }
+      const st = this.store.getState();
+      if (
+        curHost &&
+        st.translateEnabled !== false &&
+        st.translateAlwaysEnglish &&
+        !(st.translateNeverSites || []).includes(curHost.toLowerCase()) &&
+        /^https?:\/\//i.test(wc.getURL())
+      ) {
+        void this.translateSlot(slotId, st.translateTargetLang || 'bn');
+      }
     };
 
     wc.on('did-finish-load', markLoaded);
@@ -2500,12 +2588,32 @@ export class GridManager {
     });
   }
 
+  public getSlotTranslateLang(slotId: number): string {
+    return this.slotTranslatedLang.get(slotId) || '__original__';
+  }
+
   public async translateSlot(slotId: number, targetLang = 'bn'): Promise<void> {
     const slot = this.ensureSlotRecord(slotId);
     const wc = slot.view?.webContents;
     const current = wc && !wc.isDestroyed() ? wc.getURL() : slot.state.url || '';
     if (!wc || wc.isDestroyed() || !/^https?:\/\//i.test(current)) {
       await this.navigateSlot(slotId, 'https://translate.google.com/');
+      return;
+    }
+
+    if (targetLang === '__original__') {
+      this.slotTranslatedLang.set(slotId, '__original__');
+      await wc
+        .executeJavaScript(`(() => {
+          const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            if (typeof node.__pxOrig === 'string') {
+              node.nodeValue = node.__pxOrig;
+            }
+          }
+        })()`)
+        .catch(() => undefined);
       return;
     }
 
@@ -2518,10 +2626,11 @@ export class GridManager {
         while ((node = walker.nextNode())) {
           const p = node.parentElement;
           if (!p || skip.has(p.tagName) || p.isContentEditable) continue;
-          const t = (node.nodeValue || '').trim();
-          if (t.length >= 2 && t.length <= 500 && /[a-zA-Z0-9]/.test(t)) {
+          if (typeof node.__pxOrig !== 'string') node.__pxOrig = node.nodeValue || '';
+          const t = node.__pxOrig.trim();
+          if (t.length >= 2 && t.length <= 500 && /[a-zA-Z0-9\\u00C0-\\u024F]/.test(t)) {
             set.add(t);
-            if (set.size >= 140) break;
+            if (set.size >= 160) break;
           }
         }
         return Array.from(set);
@@ -2533,7 +2642,6 @@ export class GridManager {
       const translations: Record<string, string> = {};
       const sep = '\n|||PX_TR|||\n';
 
-      // Batch into ~2800-char chunks to keep Google Translate requests fast and within URL limits
       const batches: string[][] = [];
       let curBatch: string[] = [];
       let curLen = 0;
@@ -2564,6 +2672,7 @@ export class GridManager {
       }
 
       if (Object.keys(translations).length > 0 && !wc.isDestroyed()) {
+        this.slotTranslatedLang.set(slotId, targetLang);
         await wc.executeJavaScript(`((map) => {
           const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'CODE', 'PRE', 'SVG']);
           const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
@@ -2571,10 +2680,10 @@ export class GridManager {
           while ((node = walker.nextNode())) {
             const p = node.parentElement;
             if (!p || skip.has(p.tagName) || p.isContentEditable) continue;
-            const raw = node.nodeValue || '';
-            const t = raw.trim();
+            const orig = typeof node.__pxOrig === 'string' ? node.__pxOrig : (node.nodeValue || '');
+            const t = orig.trim();
             if (t && map[t]) {
-              node.nodeValue = raw.replace(t, map[t]);
+              node.nodeValue = orig.replace(t, map[t]);
             }
           }
         })(${JSON.stringify(translations)})`);

@@ -257,9 +257,27 @@ function registerCoreIpcHandlers(): void {
     } else if (cmd === 'print') {
       floatingPopup.close();
       gridManager.printSlot(slotId);
-    } else if (cmd === 'translate') {
+    } else if (cmd === 'translate' || cmd === 'openTranslate') {
+      const targetLang = store.getState().translateTargetLang || 'bn';
+      await gridManager.translateSlot(slotId, targetLang);
+      floatingPopup.open('translate');
+    } else if (cmd === 'translateLang' && typeof arg === 'string') {
+      if (arg !== '__original__') store.setTranslateTargetLang(arg);
+      await gridManager.translateSlot(slotId, arg);
+      floatingPopup.open('translate');
+    } else if (cmd === 'translateAlways') {
+      store.setTranslateAlwaysEnglish(!store.getState().translateAlwaysEnglish);
+      floatingPopup.open('translate');
+    } else if (cmd === 'translateNeverSite') {
+      const curUrl = store.getState().slots[slotId]?.url || '';
+      try {
+        const host = new URL(curUrl).hostname;
+        if (host) store.addTranslateNeverSite(host);
+      } catch {}
+      await gridManager.translateSlot(slotId, '__original__');
       floatingPopup.close();
-      await gridManager.translateSlot(slotId, 'bn');
+    } else if (cmd === 'close') {
+      floatingPopup.close();
     } else if (cmd === 'devTools') {
       floatingPopup.close();
       gridManager.toggleSlotDevTools(slotId);

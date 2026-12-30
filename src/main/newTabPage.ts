@@ -499,6 +499,8 @@ export function renderNewTabHtml(store: AppStore): string {
       </button>
     </form>
 
+    <div id="nt-suggest-box" style="display:none;width:100%;max-width:620px;margin:-10px auto 12px;border-radius:14px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);box-shadow:0 10px 28px rgba(0,0,0,0.32);overflow:hidden;text-align:left;"></div>
+
     <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
         <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
@@ -545,6 +547,8 @@ export function renderNewTabHtml(store: AppStore): string {
         <button type="submit" class="btn-sec" style="height:36px;padding:0 14px;">Search</button>
       </form>
 
+    <div id="nt-suggest-box" style="display:none;width:100%;max-width:620px;margin:-10px auto 12px;border-radius:14px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);box-shadow:0 10px 28px rgba(0,0,0,0.32);overflow:hidden;text-align:left;"></div>
+
     <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
         <span style="font-size:12.5px;font-weight:600;color:var(--nt-accent);">AI Mode (In-Browser)</span>
@@ -561,6 +565,8 @@ export function renderNewTabHtml(store: AppStore): string {
       <form id="lens-upload-form" method="POST" action="https://lens.google.com/v3/upload" enctype="multipart/form-data" style="display:none;">
         <input id="lens-upload-file" type="file" name="encoded_image" />
       </form>
+
+    <div id="nt-suggest-box" style="display:none;width:100%;max-width:620px;margin:-10px auto 12px;border-radius:14px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);box-shadow:0 10px 28px rgba(0,0,0,0.32);overflow:hidden;text-align:left;"></div>
 
     <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
@@ -598,6 +604,8 @@ export function renderNewTabHtml(store: AppStore): string {
         <button type="submit" class="btn-pri">Done</button>
       </div>
     </form>
+
+    <div id="nt-suggest-box" style="display:none;width:100%;max-width:620px;margin:-10px auto 12px;border-radius:14px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);box-shadow:0 10px 28px rgba(0,0,0,0.32);overflow:hidden;text-align:left;"></div>
 
     <div id="ai-mode-panel" style="display:none;width:100%;max-width:620px;margin:-4px auto 12px;padding:14px 16px;border-radius:16px;background:var(--nt-tile-bg);border:1px solid var(--nt-border);text-align:left;box-shadow:0 8px 24px rgba(0,0,0,0.22);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
@@ -711,6 +719,63 @@ export function renderNewTabHtml(store: AppStore): string {
   const aiModeFooter = document.getElementById('ai-mode-footer');
   const aiModeSource = document.getElementById('ai-mode-source');
   const searchInputEl = document.getElementById('search-input');
+  const suggestBox = document.getElementById('nt-suggest-box');
+  let suggestTimer = 0;
+
+  function hideSuggestions() {
+    suggestBox.style.display = 'none';
+    suggestBox.innerHTML = '';
+  }
+
+  searchInputEl.addEventListener('input', () => {
+    clearTimeout(suggestTimer);
+    const q = searchInputEl.value.trim();
+    if (!q || aiModeActive) {
+      hideSuggestions();
+      return;
+    }
+    suggestTimer = setTimeout(async () => {
+      try {
+        const res = await fetch('/__api/suggest', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ q })
+        });
+        const data = await res.json();
+        const list = Array.isArray(data && data.suggestions) ? data.suggestions : [];
+        if (!list.length || searchInputEl.value.trim() !== q) {
+          hideSuggestions();
+          return;
+        }
+        suggestBox.innerHTML = '';
+        list.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.style.cssText = 'width:100%;padding:9px 16px;border:0;background:transparent;color:var(--nt-text);text-align:left;font-size:13.5px;cursor:pointer;display:flex;align-items:center;gap:10px;';
+          btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity:0.6;flex-shrink:0;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span></span>';
+          btn.querySelector('span').textContent = item;
+          btn.addEventListener('mouseenter', () => { btn.style.background = 'var(--nt-tile-hover)'; });
+          btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent'; });
+          btn.addEventListener('click', () => {
+            searchInputEl.value = item;
+            hideSuggestions();
+            const u = buildNavUrl(item);
+            if (u) location.href = u;
+          });
+          suggestBox.appendChild(btn);
+        });
+        suggestBox.style.display = 'block';
+      } catch {
+        hideSuggestions();
+      }
+    }, 150);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!suggestBox.contains(e.target) && e.target !== searchInputEl) {
+      hideSuggestions();
+    }
+  });
 
   async function runInlineAiSearch(query) {
     aiModePanel.style.display = 'block';

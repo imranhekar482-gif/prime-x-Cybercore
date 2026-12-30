@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Google Docs Offline",
+  "version": "1.113.1",
+  "description": "Edit, create, and view your documents, spreadsheets, and presentations — all without internet access.",
+  "icons": {
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "Google Docs Offline",
+    "default_popup": "popup.html"
+  }
+}

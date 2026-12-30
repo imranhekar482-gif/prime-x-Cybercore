@@ -427,12 +427,16 @@ render();
 }
 
 export interface SettingsAboutRenderInput {
-  initialSection: 'you' | 'privacy' | 'ai' | 'appearance' | 'search' | 'voice' | 'clear' | 'about';
+  initialSection: 'you' | 'privacy' | 'ai' | 'appearance' | 'search' | 'languages' | 'voice' | 'clear' | 'about';
   theme: ThemeMode;
   accentColor: string;
   searchEngine: SearchEngineId;
   showBookmarksBar: boolean;
   voicePermissionsAllowed: boolean;
+  translateEnabled?: boolean;
+  translateTargetLang?: string;
+  translateAlwaysEnglish?: boolean;
+  translateNeverSites?: string[];
   sessionMode: string;
   appVersion: string;
   updateStatus: UpdateStatusPayload;
@@ -541,6 +545,7 @@ const NAV = [
   { id: 'ai', label: 'AI in Browser' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'search', label: 'Search engine' },
+  { id: 'languages', label: 'Languages' },
   { id: 'voice', label: 'Voice & Permissions' },
   { id: 'clear', label: 'Delete browsing data' }
 ];
@@ -776,6 +781,84 @@ function render() {
       await api('settings', { action: 'search-engine', value: state.searchEngine });
       toast('Default search engine: ' + state.searchEngine);
     };
+    return;
+  }
+
+  if (section === 'languages') {
+    const langs = [
+      { code: 'bn', label: 'Bangla - বাংলা' },
+      { code: 'en', label: 'English' },
+      { code: 'hi', label: 'Hindi - हिन्दी' },
+      { code: 'ar', label: 'Arabic - العربية' },
+      { code: 'ur', label: 'Urdu - اردو' },
+      { code: 'es', label: 'Spanish - Español' },
+      { code: 'fr', label: 'French - Français' },
+      { code: 'de', label: 'German - Deutsch' },
+      { code: 'ja', label: 'Japanese - 日本語' },
+      { code: 'ko', label: 'Korean - 한국어' },
+      { code: 'zh-CN', label: 'Chinese (Simplified) - 中文' },
+      { code: 'pt', label: 'Portuguese - Português' },
+      { code: 'ru', label: 'Russian - Русский' },
+      { code: 'tr', label: 'Turkish - Türkçe' },
+      { code: 'id', label: 'Indonesian - Bahasa' }
+    ];
+    const targetLang = state.translateTargetLang || 'bn';
+    const neverSites = Array.isArray(state.translateNeverSites) ? state.translateNeverSites : [];
+    const opts = langs.map((l) => \`<option value="\${l.code}" \${targetLang === l.code ? 'selected' : ''}>\${l.label}</option>\`).join('');
+    const neverHtml = neverSites.length
+      ? neverSites.map((h) => \`<div class="row"><div><b>\${esc(h)}</b></div><button class="btn rm-never-site" data-host="\${esc(h)}">Remove</button></div>\`).join('')
+      : '<div class="row"><div class="row-sub">No sites added to never-translate list</div></div>';
+
+    p.innerHTML = \`
+      <div class="sec-title">Preferred languages</div>
+      <div class="card">
+        <div class="row"><div><div><b>1. English (United States)</b></div></div></div>
+        <div class="row"><div><div><b>2. English</b></div><div class="row-sub">Used to display menus, settings, and alerts</div></div></div>
+        <div class="row"><div><div><b>3. Bangla (বাংলা)</b></div><div class="row-sub">Used when translating pages</div></div></div>
+      </div>
+      <div class="sec-title">Google Translate</div>
+      <div class="card">
+        <div class="row">
+          <div><div><b>Use Google Translate</b></div><div class="row-sub">Offer to translate sites into your preferred language</div></div>
+          <button class="switch \${state.translateEnabled !== false ? 'on' : ''}" id="sw-tr-enabled"></button>
+        </div>
+        <div class="row">
+          <div><div><b>Translate into this language</b></div><div class="row-sub">Default target language for page translation</div></div>
+          <select class="btn" id="sel-tr-lang" style="background:var(--bg);color:var(--text);">\${opts}</select>
+        </div>
+        <div class="row">
+          <div><div><b>Always translate English pages</b></div><div class="row-sub">Automatically translate English sites when loaded</div></div>
+          <button class="switch \${state.translateAlwaysEnglish ? 'on' : ''}" id="sw-tr-always"></button>
+        </div>
+      </div>
+      <div class="sec-title">Never offer to translate these sites</div>
+      <div class="card">\${neverHtml}</div>\`;
+
+    document.getElementById('sw-tr-enabled').onclick = async () => {
+      state.translateEnabled = state.translateEnabled === false;
+      await api('settings', { action: 'translate-enabled', value: state.translateEnabled });
+      toast(state.translateEnabled ? 'Google Translate enabled' : 'Google Translate disabled');
+      render();
+    };
+    document.getElementById('sel-tr-lang').onchange = async (e) => {
+      state.translateTargetLang = e.target.value;
+      await api('settings', { action: 'translate-lang', value: state.translateTargetLang });
+      toast('Default translation language updated');
+    };
+    document.getElementById('sw-tr-always').onclick = async () => {
+      state.translateAlwaysEnglish = !state.translateAlwaysEnglish;
+      await api('settings', { action: 'translate-always', value: state.translateAlwaysEnglish });
+      toast(state.translateAlwaysEnglish ? 'Always translate English enabled' : 'Always translate English disabled');
+      render();
+    };
+    p.querySelectorAll('.rm-never-site').forEach((btn) => {
+      btn.onclick = async () => {
+        const host = btn.getAttribute('data-host');
+        const res = await api('settings', { action: 'translate-never-remove', value: host });
+        state.translateNeverSites = res.translateNeverSites || [];
+        render();
+      };
+    });
     return;
   }
 

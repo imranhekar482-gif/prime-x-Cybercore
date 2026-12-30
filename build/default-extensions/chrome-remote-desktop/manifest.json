@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Chrome Remote Desktop",
+  "version": "2.5",
+  "description": "Chrome Remote Desktop extension",
+  "icons": {
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "Chrome Remote Desktop",
+    "default_popup": "popup.html"
+  }
+}

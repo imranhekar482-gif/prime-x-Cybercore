@@ -4,7 +4,7 @@ import { getGoogleAppSvg } from './googleIcons';
 import { AppStore } from './store';
 import { GridManager } from './gridManager';
 
-export type PopupKind = 'menu' | 'apps' | 'account' | 'extensions' | 'omnibox';
+export type PopupKind = 'menu' | 'apps' | 'account' | 'extensions' | 'omnibox' | 'translate';
 
 export interface OmniboxSuggestionItem {
   label: string;
@@ -182,7 +182,9 @@ export class FloatingPopupController {
           ? { width: 344, height: 472 }
           : kind === 'extensions'
             ? { width: 326, height: 340 }
-            : kind === 'account'
+            : kind === 'translate'
+              ? { width: 348, height: 276 }
+              : kind === 'account'
               ? { width: 336, height: Math.min(540, 380 + Math.max(0, this.gridManager.getActiveGoogleAccounts().accounts.length) * 46) }
               : { width: 332, height: 392 };
 
@@ -560,6 +562,58 @@ export class FloatingPopupController {
       ${commonScript}`;
     }
 
+    if (kind === 'translate') {
+      const slotId = data.selectedSlotId || 1;
+      const curLang = this.gridManager.getSlotTranslateLang(slotId);
+      const targetLang = data.translateTargetLang || 'bn';
+      const alwaysEn = Boolean(data.translateAlwaysEnglish);
+      const langs = [
+        { code: 'bn', label: 'Bangla (বাংলা)' },
+        { code: 'hi', label: 'Hindi (हिन्दी)' },
+        { code: 'ar', label: 'Arabic (العربية)' },
+        { code: 'ur', label: 'Urdu (اردو)' },
+        { code: 'es', label: 'Spanish' },
+        { code: 'fr', label: 'French' },
+        { code: 'de', label: 'German' },
+        { code: 'ja', label: 'Japanese' },
+        { code: 'ko', label: 'Korean' },
+        { code: 'zh-CN', label: 'Chinese' },
+        { code: 'pt', label: 'Portuguese' },
+        { code: 'ru', label: 'Russian' },
+        { code: 'tr', label: 'Turkish' },
+        { code: 'id', label: 'Indonesian' }
+      ];
+      const activeLangLabel = langs.find((l) => l.code === targetLang)?.label || 'Bangla (বাংলা)';
+      const selOpts = langs
+        .map((l) => `<option value="${l.code}" ${targetLang === l.code ? 'selected' : ''}>${l.label}</option>`)
+        .join('');
+      const isOrig = curLang === '__original__';
+      return `${commonHead}
+        <div class="scroll-body" style="padding:14px;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;">
+              ${getGoogleAppSvg('translate').replace('width="28" height="28"', 'width="20" height="20"')}
+              <span>Google Translate</span>
+            </div>
+            <button onclick="act('close')" style="border:0;background:none;color:${pal.muted};cursor:pointer;font-size:16px;line-height:1;">×</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button onclick="act('translateLang', '__original__')" style="flex:1;padding:8px 10px;border-radius:9px;border:1px solid ${isOrig ? pal.accent : pal.border};background:${isOrig ? pal.pillBg : pal.surface};color:${isOrig ? pal.pillText : pal.text};font-size:12.5px;font-weight:600;cursor:pointer;">English (Original)</button>
+            <button onclick="act('translateLang', '${targetLang}')" style="flex:1;padding:8px 10px;border-radius:9px;border:1px solid ${!isOrig ? pal.accent : pal.border};background:${!isOrig ? pal.pillBg : pal.surface};color:${!isOrig ? pal.pillText : pal.text};font-size:12.5px;font-weight:600;cursor:pointer;">${activeLangLabel}</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:12px;color:${pal.muted};white-space:nowrap;">More languages:</span>
+            <select onchange="act('translateLang', this.value)" style="flex:1;height:32px;border-radius:8px;border:1px solid ${pal.border};background:${pal.surface};color:${pal.text};padding:0 8px;font-size:12.5px;outline:none;">${selOpts}</select>
+          </div>
+          <div class="group-card" style="width:100%;">
+            <button class="row-btn" onclick="act('translateAlways')"><span>Always translate English</span><span class="row-hint">${alwaysEn ? '✓ On' : 'Off'}</span></button>
+            <button class="row-btn" onclick="act('translateNeverSite')"><span>Never translate this site</span></button>
+            <button class="row-btn" onclick="act('navigate', 'cybercore://settings#languages')"><span>Open language settings</span></button>
+          </div>
+        </div>
+      ${commonScript}`;
+    }
+
     if (kind === 'account') {
       const escHtml = (v: string): string =>
         String(v || '')
@@ -700,7 +754,7 @@ export class FloatingPopupController {
         </div>
         ${sep}
         ${row('print', 'Print', "act('print')", 'Ctrl+P')}
-        ${row('translate', 'Google Translate', "act('navigate', 'https://translate.google.com/')")}
+        ${row('translate', 'Translate...', "act('openTranslate')")}
         ${row('find', 'Find in page', "act('find')", 'Ctrl+F')}
         ${into('tools', 'More tools', 'tools')}
         ${sep}

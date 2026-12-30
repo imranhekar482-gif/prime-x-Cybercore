@@ -27,6 +27,11 @@ export interface PersistedStoreSchema {
   shortcutsCompact: boolean;
   voicePermissionsAllowed: boolean;
   pinNewExtensions: boolean;
+  translateEnabled?: boolean;
+  translateTargetLang?: string;
+  translateAlwaysEnglish?: boolean;
+  translateNeverSites?: string[];
+  defaultExtensionsSeeded?: boolean;
   githubVault?: GithubVaultConfig;
   searchEngine: SearchEngineId;
   cols: number;
@@ -165,6 +170,11 @@ export class AppStore {
       shortcutsCompact: false,
       voicePermissionsAllowed: true,
       pinNewExtensions: true,
+      translateEnabled: true,
+      translateTargetLang: 'bn',
+      translateAlwaysEnglish: false,
+      translateNeverSites: [],
+      defaultExtensionsSeeded: false,
       searchEngine: 'google',
       cols: 1,
       rows: 1,
@@ -349,6 +359,43 @@ export class AppStore {
 
   public setPinNewExtensions(pin: boolean): void {
     this.data.pinNewExtensions = pin;
+    this.scheduleSave();
+  }
+
+  public setTranslateEnabled(enabled: boolean): void {
+    this.data.translateEnabled = enabled;
+    this.scheduleSave();
+  }
+
+  public setTranslateTargetLang(lang: string): void {
+    this.data.translateTargetLang = lang || 'bn';
+    this.scheduleSave();
+  }
+
+  public setTranslateAlwaysEnglish(always: boolean): void {
+    this.data.translateAlwaysEnglish = always;
+    this.scheduleSave();
+  }
+
+  public addTranslateNeverSite(host: string): string[] {
+    const clean = (host || '').trim().toLowerCase();
+    if (!clean) return [...(this.data.translateNeverSites || [])];
+    const list = new Set(this.data.translateNeverSites || []);
+    list.add(clean);
+    this.data.translateNeverSites = Array.from(list);
+    this.scheduleSave();
+    return [...this.data.translateNeverSites];
+  }
+
+  public removeTranslateNeverSite(host: string): string[] {
+    const clean = (host || '').trim().toLowerCase();
+    this.data.translateNeverSites = (this.data.translateNeverSites || []).filter((h) => h.toLowerCase() !== clean);
+    this.scheduleSave();
+    return [...this.data.translateNeverSites];
+  }
+
+  public markDefaultExtensionsSeeded(): void {
+    this.data.defaultExtensionsSeeded = true;
     this.scheduleSave();
   }
 
