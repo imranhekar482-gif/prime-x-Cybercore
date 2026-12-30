@@ -471,6 +471,11 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
   <main class="main">
+    <div id="ny2027-banner" style="display:none;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:linear-gradient(135deg,rgba(251,191,36,0.18),rgba(168,85,247,0.20),rgba(59,130,246,0.18));border:1px solid rgba(251,191,36,0.45);color:var(--nt-text);font-size:13px;font-weight:600;margin-bottom:10px;box-shadow:0 6px 20px rgba(0,0,0,0.2);">
+      <span>🎉</span>
+      <span>Happy New Year 2027! Wishing you a bright &amp; productive year ahead.</span>
+      <button id="ny2027-close" type="button" aria-label="Dismiss" style="border:0;background:none;color:var(--nt-muted);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;">×</button>
+    </div>
     <section class="hello" aria-label="Clock">
       <div id="hello-text" class="hello-text"></div>
       <div id="hello-clock" class="hello-clock" role="timer" aria-live="off"><span data-u="h"></span><i>:</i><span data-u="m"></span><i>:</i><span data-u="s"></span><em data-u="p"></em></div>
@@ -607,6 +612,23 @@ export function renderNewTabHtml(store: AppStore): string {
   </div>
 
 <script>
+  (function initNewYear2027() {
+    try {
+      const banner = document.getElementById('ny2027-banner');
+      const closeBtn = document.getElementById('ny2027-close');
+      if (!banner || !closeBtn) return;
+      const now = new Date();
+      const isNewYearDay = now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() === 1;
+      if (isNewYearDay && localStorage.getItem('px_ny2027_dismissed') !== '1') {
+        banner.style.display = 'inline-flex';
+      }
+      closeBtn.addEventListener('click', () => {
+        banner.style.display = 'none';
+        try { localStorage.setItem('px_ny2027_dismissed', '1'); } catch {}
+      });
+    } catch {}
+  })();
+
   // Clock: text changes only when a unit changes, and it rests while the tab is hidden
   (function startClock() {
     const el = {};
